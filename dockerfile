@@ -4,7 +4,7 @@
 # ~200MB of build toolchain doesn't ship to users.
 # Pinned by digest (Dependabot keeps it current): a moved tag can't change
 # what the published image is built from.
-FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170 AS builder
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
 WORKDIR /build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -18,7 +18,7 @@ RUN pip wheel --wheel-dir /wheels --no-cache-dir -r requirements.txt
 RUN find /wheels -type f -name 'opencv_python-*.whl' -delete
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
-FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 WORKDIR /app
 
 # libcairo2 (runtime only — no -dev headers needed) for pycairo;
@@ -26,7 +26,11 @@ WORKDIR /app
 # tini as PID 1 so orphaned processes get reaped (see CMD below);
 # libfribidi0, which Pillow's wheel loads to enable raqm (it bundles HarfBuzz
 # and raqm themselves): Arabic-script labels are shaped with it (fonts.py).
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The upgrade takes Debian's security fixes (OpenSSL, zlib, glibc...) published
+# since the pinned base image was built; the weekly no-cache rebuild in
+# docker.yml re-runs it so they don't wait for the next base digest bump.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     gosu \
     libcairo2 \
     libfribidi0 \
