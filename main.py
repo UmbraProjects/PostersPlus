@@ -3559,8 +3559,9 @@ def build_request_config(params: dict) -> RequestConfig:
     # "star" only here: it labels the score it sits in front of, so it has
     # nothing to say between a genre and a year.
     # "bullet_star": the bullet as the separator and a ★ labelling the score.
+    # "pip_star": the bar as the separator and a ★ labelling the score.
     _mrsep = (params.get("minimalist_rating_separator") or "").strip().lower()
-    if _mrsep in ("pip", "bullet", "star", "bullet_star"):
+    if _mrsep in ("pip", "bullet", "star", "bullet_star", "pip_star"):
         cfg.minimalist_rating_separator = _mrsep
 
     # landscape_rating_badge_list: landscape's own sites, spelled as
@@ -6160,16 +6161,16 @@ def _build_poster(
                         sep = None
                         # A score leading the line has nothing before it to be
                         # its ★, so it carries one of its own.
-                        # Bullet + Star labels it even alone, as on landscape.
+                        # Bullet + Star / Bar + Star labels it even alone, as on landscape.
                         if (k == "rating" and isinstance(seg, str) and (
-                                cfg.minimalist_rating_separator == "bullet_star"
+                                cfg.minimalist_rating_separator in ("bullet_star", "pip_star")
                                 or (len(keys) > 1 and cfg.minimalist_rating_separator == "star"))):
                             seg = f"★ {seg}"
                     elif k == "rating":
                         sep = _score_sep
-                        # Bullet + Star: the bullet divides, the ★ labels the
-                        # score (a badge run labels itself).
-                        if isinstance(seg, str) and cfg.minimalist_rating_separator == "bullet_star":
+                        # Bullet + Star / Bar + Star: the separator divides,
+                        # the ★ labels the score (a badge run labels itself).
+                        if isinstance(seg, str) and cfg.minimalist_rating_separator in ("bullet_star", "pip_star"):
                             seg = f"★ {seg}"
                     elif _mode == 0 and {k, keys[i - 1]} == {"genre", "year"}:
                         # Year mode carries the score in the separator's colour, so
@@ -6184,9 +6185,9 @@ def _build_poster(
 
             if _mode == 3:   # Split: the score on the far margin, left unless it comes first
                 _group = [k for k in _keys if k != "rating"]
-                # Alone, it has no separator; Bullet + Star still labels it.
+                # Alone, it has no separator; Bullet + Star / Bar + Star still labels it.
                 _lone = _segs.get("rating")
-                if isinstance(_lone, str) and cfg.minimalist_rating_separator == "bullet_star":
+                if isinstance(_lone, str) and cfg.minimalist_rating_separator in ("bullet_star", "pip_star"):
                     _lone = f"★ {_lone}"
                 if "rating" in _segs and _keys[0] == "rating" and _group:
                     left_parts, parts = [(_lone, None)], _chain(_group)
@@ -6212,7 +6213,7 @@ def _build_poster(
             # would be nonsense between a genre and a year.  A glyph reserves
             # its own width where the bar has a fixed one, so the choice has to
             # reach the layout below and not just the drawing.
-            _SEP_GLYPH = {"pip": None, "bullet": "•", "star": "★", "bullet_star": "•"}
+            _SEP_GLYPH = {"pip": None, "bullet": "•", "star": "★", "bullet_star": "•", "pip_star": None}
 
             def _sep_style(role: str) -> str:
                 return (cfg.minimalist_rating_separator if role == "rating"

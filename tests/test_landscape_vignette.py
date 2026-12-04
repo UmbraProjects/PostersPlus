@@ -421,6 +421,48 @@ class LandscapeLogoAndBadgeTests(unittest.TestCase):
         self.assertIn('"landscape_rating_separator": "bullet_star"', main._render_config_signature(
             main.build_request_config({"landscape_rating_separator": "bullet_star"})))
 
+    def test_minimalist_bar_and_star(self):
+        # Bar + Star (pip_star) in Minimalist Rating and Both modes draws the
+        # solid bar as the separator and labels the score with ★.
+        cfg = main.build_request_config({"minimalist_rating_separator": "pip_star"})
+        self.assertEqual(cfg.minimalist_rating_separator, "pip_star")
+        self.assertIn('"minimalist_rating_separator": "pip_star"', main._render_config_signature(cfg))
+
+        for append_mode, expected_pips, expected_texts in (
+            (1, 1, ["★ 87", "Drama"]),
+            (2, 2, ["★ 87", "2024", "Drama"]),
+        ):
+            with self.subTest(minimalist_append_mode=append_mode):
+                texts = []
+                pips = []
+                real_draw = main.ImageDraw.Draw
+                real_pip = main._draw_solid_pip
+
+                def spy_draw(im, *a, **k):
+                    d = real_draw(im, *a, **k)
+                    real_text = d.text
+                    d.text = lambda xy, text, *a, **k: (texts.append(text), real_text(xy, text, *a, **k))[1]
+                    return d
+
+                def spy_pip(*a, **k):
+                    pips.append((a, k))
+                    return real_pip(*a, **k)
+
+                rcfg = main.RequestConfig(
+                    top_gradient="off",
+                    bottom_gradient="off",
+                    rating_display_mode=3,
+                    minimalist_append_mode=append_mode,
+                    minimalist_separator="pip",
+                    minimalist_rating_separator="pip_star",
+                )
+                with mock.patch.object(main.ImageDraw, "Draw", spy_draw), \
+                        mock.patch.object(main, "_draw_solid_pip", spy_pip):
+                    main.build_poster(Image.new("RGBA", (500, 750), (16, 16, 24, 255)),
+                                      87, "Drama", rcfg, release_year="2024")
+                self.assertEqual(texts, expected_texts)
+                self.assertEqual(len(pips), expected_pips)
+
     def test_badge_shadow_clips_at_the_canvas_edge(self):
         # A top-left pill's shadow spills past x=0 / y=0; it must be clipped
         # rather than refused, and it must darken the art around the pill.

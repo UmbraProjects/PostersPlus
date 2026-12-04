@@ -3077,11 +3077,12 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                   <div class="segmented" data-for="cfg-min-separator"></div>
                 </div>
                 <div class="field" id="minimalist-rating-separator-field">
-                  <label class="field-label" id="minimalist-rating-separator-label" data-tip="Glyph immediately before the score. The star labels the number rather than dividing it off, which is why it is only offered here. Bullet + Star does both: a bullet divides the score off like the rest of the line, and a star labels it (Genre • Year • ★ 87).">Rating Separator</label>
+                  <label class="field-label" id="minimalist-rating-separator-label" data-tip="Glyph immediately before the score. The star labels the number rather than dividing it off, which is why it is only offered here. Bar + Star and Bullet + Star do both: a bar or bullet divides the score off like the rest of the line, and a star labels it (Genre | Year | ★ 87).">Rating Separator</label>
                   <select class="segmented-source" id="cfg-min-rating-separator" onchange="build(); queuePreviewReload()">
                     <option value="star" selected>Star</option>
                     <option value="pip">Bar</option>
                     <option value="bullet">Bullet</option>
+                    <option value="pip_star">Bar + Star</option>
                     <option value="bullet_star">Bullet + Star</option>
                   </select>
                   <div class="segmented" data-for="cfg-min-rating-separator"></div>
