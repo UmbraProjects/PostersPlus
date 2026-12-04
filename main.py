@@ -14170,6 +14170,9 @@ def _poster_query_kwargs(query) -> dict:
     return kwargs
 
 
-@app.get("/poster")
+# HEAD too: clients that probe a poster URL before using it (AIOStreams' poster
+# redirect API, with a 3 s timeout) treat anything but 2xx as no poster, and a
+# GET-only FastAPI route answers HEAD with 405.  Uvicorn drops the body.
+@app.api_route("/poster", methods=["GET", "HEAD"])
 async def poster_route(request: Request):
     return await get_poster(request, **_poster_query_kwargs(request.query_params))
