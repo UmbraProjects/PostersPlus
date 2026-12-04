@@ -6,7 +6,10 @@ fastapi>=0.100,<1.0
 # FastAPI's own dependency, held at 1.45.2+: earlier releases have a traceparent
 # ReDoS (CVE-2026-126360).  Not reachable here (FastAPI reads traceparent only
 # from HTTP headers, which can't carry the newline it needs), but kept out of the image.
-opentelemetry-api>=1.45.2,<2
+# Below 1.46: its logs get_logger() takes only the name, while FastAPI's built-in
+# telemetry passes version and schema_url too, so every request raised a
+# TypeError (500 on every endpoint, /health included) on images built with it.
+opentelemetry-api>=1.45.2,<1.46
 uvicorn>=0.20,<1.0
 Pillow>=13.0,<14
 httpx>=0.25,<1.0
