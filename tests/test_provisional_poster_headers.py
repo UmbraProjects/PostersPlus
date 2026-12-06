@@ -114,7 +114,7 @@ class PosterResponseTests(unittest.TestCase):
         )
 
     def test_a_quality_override_has_no_key_to_validate_against(self):
-        # quality= renders are one-offs and never enter the composite cache.
+        # A render with no composite key (?debug=1, or the cache turned off).
         self.assertNotIn("etag", self._response(False, key=None).headers)
 
     def test_composite_caching_off_still_means_no_store(self):

@@ -688,8 +688,8 @@ def build_poster_request(*, imdb_id: str | None, tmdb_id: str, media_type: str, 
         # the server takes the explicit-override branch and skips the
         # AIOStreams fallback) but ISN'T a recognised label in
         # config.QUALITY_LABELS (so quality.parse_quality() discards it —
-        # logging one harmless "unknown quality token ignored" warning
-        # server-side — and yields the empty token list we actually derived).
+        # quietly: NONE is the recognised empty override — and yields the
+        # empty token list we actually derived).
         # Net effect: no quality badges, no AIOStreams detour, exactly
         # matching the real file.
         params["quality"] = "NONE"

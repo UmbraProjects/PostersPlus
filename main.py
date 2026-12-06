@@ -371,6 +371,11 @@ _active_poster_renders = 0
 # coalesced waiters bypass it; see _get_render_semaphore(). Created inside the
 # event loop. _renders_queued counts requests parked on it, for /stats.
 _render_semaphore:              "asyncio.Semaphore | None" = None
+# Bounds the inline quality waits (wait_for_quality), which run without a
+# render slot: without it every such request would be a concurrent scraper
+# fetch.  Same size as the render slots, the bound the waits had when they
+# held one.
+_quality_wait_semaphore:        "asyncio.Semaphore | None" = None
 _renders_queued = 0
 _background_detection_queue: "asyncio.Queue[_DeferredTextDetection] | None" = None
 _background_detection_keys: set[str] = set()
@@ -440,6 +445,16 @@ def _shutdown_detect_executor() -> None:
     if _detect_executor is not None:
         _detect_executor.shutdown(wait=True, cancel_futures=True)
         _detect_executor = None
+
+
+async def _bounded_quality_wait(coro_fn, *args):
+    """Run an inline quality fetch under the quality-wait bound (see
+    _quality_wait_semaphore).  The caller's timeout covers queueing too."""
+    global _quality_wait_semaphore
+    if _quality_wait_semaphore is None:
+        _quality_wait_semaphore = asyncio.Semaphore(_cfg.POSTER_RENDER_CONCURRENCY)
+    async with _quality_wait_semaphore:
+        return await coro_fn(*args)
 
 
 def _get_render_semaphore() -> "asyncio.Semaphore":
@@ -3392,7 +3407,10 @@ def build_request_config(params: dict) -> RequestConfig:
 
     cfg.shape = _normalise_shape(params.get("shape"))
     _res = (params.get("resolution") or "").strip().lower()
-    _res_width = {"high": 780, "hd": 780}.get(_res) or (int(_res) if _res.isascii() and _res.isdigit() else None)
+    # Length-capped before int(): past 4300 digits int() raises (CPython's
+    # conversion limit), which was an unhandled 500.
+    _res_width = {"high": 780, "hd": 780}.get(_res) or (
+        int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None)
     if _res_width in POSTER_WIDTHS and cfg.shape != "landscape":
         # Capped by the operator (MAX_POSTER_RESOLUTION): above it, the largest
         # allowed size, so a client asking for 2000 still gets a poster.
@@ -10542,6 +10560,8 @@ async def debug_canvas(genre: str = "Action", title: str = "Sample Title",
         raise HTTPException(status_code=403, detail="Unauthorized")
     if len(title) > 200:
         raise HTTPException(status_code=400, detail="Title too long")
+    if len(year) > 16 or len(score) > 8 or len(style) > 32:
+        raise HTTPException(status_code=400, detail="Parameter too long")
     if genre not in _DEBUG_GENRE_IDS:
         # Only a genre with a background: the name becomes a file path.
         genre = "Action"
@@ -10567,9 +10587,15 @@ async def debug_canvas(genre: str = "Action", title: str = "Sample Title",
                                            release_year=(year or None), no_poster=True))
 
     # A full composite, so it takes a render slot and runs off the loop like a
-    # /poster render: on an open instance this endpoint is as reachable as that.
-    async with _get_render_semaphore():
+    # /poster render: on an open instance this endpoint is as reachable as that,
+    # so it queues no longer than one either (POSTER_RENDER_QUEUE_TIMEOUT).
+    sem = _get_render_semaphore()
+    if not await _acquire_render_slot(sem):
+        return _render_busy_response()
+    try:
         data = await asyncio.get_running_loop().run_in_executor(None, _render)
+    finally:
+        sem.release()
     if cache_key not in _debug_canvas_cache and len(_debug_canvas_cache) >= _DEBUG_CANVAS_MAX_ENTRIES:
         oldest = min(_debug_canvas_cache, key=lambda key: _debug_canvas_cache[key][0])
         _debug_canvas_cache.pop(oldest, None)
@@ -11402,8 +11428,8 @@ async def get_poster(
     # ------------------------------------------------------------------
     # Final poster cache — keyed on imdb_id, type, and a short hash of
     # all rendering parameters so different visual configs don't collide.
-    # Skipped when an explicit quality= override is supplied (one-off), and
-    # for ?debug=1.
+    # An explicit quality= override is keyed in by its tokens (see
+    # _quality_override).  Skipped for ?debug=1.
     # ------------------------------------------------------------------
     effective_movie_weights = rcfg.movie_weights or _cfg.MOVIE_WEIGHTS
     effective_tv_weights    = rcfg.tv_weights    or _cfg.TV_WEIGHTS
@@ -11416,7 +11442,13 @@ async def get_poster(
         effective_movie_weights, effective_tv_weights,
         effective_anime_movie_weights, effective_anime_tv_weights))
 
-    if not quality and not _cfg.DISABLE_COMPOSITE_CACHE and not _debug:
+    # An explicit quality= override (the Plex/Jellyfin sync scripts', or
+    # "NONE" for none) renders those tokens and fetches nothing.  It is keyed
+    # into the composite by the tokens it parses to, so it is cached and
+    # coalesced like any poster: skipping the cache for it let any value,
+    # valid or not, force a full render per request.
+    _quality_override = parse_quality(quality) if quality else None
+    if not _cfg.DISABLE_COMPOSITE_CACHE and not _debug:
         # Server-side detection settings affect the rendered output but aren't URL
         # params, so fold a signature into the hash.  Toggling detection or
         # changing its thresholds then auto-busts stale composites (and leaves
@@ -11482,9 +11514,12 @@ async def get_poster(
                                                  imdb_id or None))) else ""
         # TMDB-only anime ask MDBList now; their composites drew without it.
         _anime_tmdb_sig = "|amt=1" if (is_anime and has_tmdb_id and not imdb_id) else ""
+        _quality_sig = ("" if _quality_override is None
+                        else "|q=" + ",".join(_quality_override))
         _params_hash = hashlib.sha256(
             (
                 _render_config_signature(rcfg)
+                + _quality_sig
                 + _detect_sig
                 + _poster_selection_sig
                 + _rating_policy_sig
@@ -11554,8 +11589,8 @@ async def get_poster(
     # ------------------------------------------------------------------
     # Request coalescing: if another request in this worker is already
     # rendering the same poster, await its result instead of duplicating
-    # the pipeline.  Quality-override requests (final_cache_key=None) are
-    # always rendered independently.
+    # the pipeline.  ?debug=1 requests (final_cache_key=None) are always
+    # rendered independently.
     #
     # Checked here, so a burst skips the rating bookkeeping below, and again
     # just before render admission, where this request publishes its own
@@ -11826,6 +11861,10 @@ async def get_poster(
             return _render_busy_response()
         return Response(status_code=499, headers={"Cache-Control": "no-store"})
     _active_poster_renders += 1
+    # Whether this request holds its render slot: given back while it waits on
+    # a quality source (wait_for_quality), so the finally releases only a
+    # slot it has.
+    _slot_held = True
     # The IMDb id Metahub art was probed under, if any: a 404 on that art
     # forgets the probe (see the HTTPStatusError handler below).  It may be
     # TMDB's IMDb id, not one the request carried.
@@ -12009,8 +12048,8 @@ async def get_poster(
         # ------------------------------------------------------------------
         quality_id = _quality_identity(imdb_id, anime_key, effective_imdb_id)
 
-        if quality:
-            quality_tokens = parse_quality(quality)
+        if _quality_override is not None:
+            quality_tokens = list(_quality_override)
             cached_tokens  = None
         elif quality_id is None:
             cached_tokens  = None
@@ -12039,7 +12078,7 @@ async def get_poster(
         _wants_quality = _uses_quality(rcfg)
         quality_needs_fetch = (
             _wants_quality
-            and not quality
+            and _quality_override is None
             and quality_id is not None
             and cached_tokens is None
             and _has_quality_source
@@ -13061,10 +13100,18 @@ async def get_poster(
 
         # Inline quality wait — runs after gather so rating coalescing is never
         # blocked.  Used for poster-warm workflows where latency doesn't matter.
+        # The render slot is handed back for the wait: it is spent on a quality
+        # source, not on rendering, and holding it let a handful of
+        # wait_for_quality requests stall every other render for
+        # QUALITY_WAIT_TIMEOUT.  Taken again (behind anything queued) after.
         if quality_needs_fetch and rcfg.wait_for_quality:
+            _slot_held = False
+            _active_poster_renders = max(0, _active_poster_renders - 1)
+            _render_sem.release()
             try:
                 fetched = await asyncio.wait_for(
-                    _with_retry(
+                    _bounded_quality_wait(
+                        _with_retry,
                         fetch_quality,
                         client, quality_id, type, season, episode, release_date_for_quality_ttl,
                     ),
@@ -13098,6 +13145,11 @@ async def get_poster(
                     "composite not cached so next request retries"
                 )
                 quality_pending = True
+            # Not in a finally: a request cancelled or failed during the wait
+            # has no slot to take back, and the outer finally knows it.
+            await _render_sem.acquire()
+            _slot_held = True
+            _active_poster_renders += 1
             quality_needs_fetch = False
 
         # ------------------------------------------------------------------
@@ -14111,8 +14163,9 @@ async def get_poster(
         logger.exception(f"Error building poster for tmdb_id={tmdb_id}")
         raise HTTPException(status_code=500, detail="Failed to build poster")
     finally:
-        _active_poster_renders = max(0, _active_poster_renders - 1)
-        _render_sem.release()
+        if _slot_held:
+            _active_poster_renders = max(0, _active_poster_renders - 1)
+            _render_sem.release()
         # Fire the rating event so any coalesced waiters unblock. Under normal
         # operation this was set after cache persistence; this is the safety
         # net for error paths that exit before reaching that point.

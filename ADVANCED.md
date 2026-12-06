@@ -172,6 +172,12 @@ While the charts can't be read, each Streaming Top 10 catalog keeps serving the 
 
 Default: `https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs`
 
+### `TRENDING_CHOICE_MAX_LISTS`
+
+The most visitor-chosen trending lists stored at once, while `TRENDING_LIST_CHOICE` is on. Each distinct choice of catalogs, home filter, anime lists and languages is its own list, fetched when first asked for and refreshed by the trending loop while it is in use. The picks combine into far more choices than real visitors make, so past this many a new choice replaces the one asked for least recently. A replaced list is simply built again if someone asks for it. The operator's own lists are never counted.
+
+Default: `500`
+
 ### `TRENDING_SOURCE_MAX_ITEMS`
 
 Cap on entries taken from a custom trending source (default 500).

@@ -774,7 +774,11 @@ def extract_discovery_meta(
     meta.festival_label = resolve_festival_label(
         festival_keyword if festival_keyword is not None
         else match_festival_keyword(keyword_names),
-        tmdb_id if tmdb_id is not None else tmdb_data.get("id"),
+        # The top-prize sets hold *movie* ids.  TV ids share the same number
+        # space (TV 713 Chappelle's Show vs movie 713 The Piano), so a series
+        # must never be looked up in them.
+        None if media_type in ("tv", "series")
+        else (tmdb_id if tmdb_id is not None else tmdb_data.get("id")),
         imdb_id or tmdb_data.get("imdb_id"),
     )
 

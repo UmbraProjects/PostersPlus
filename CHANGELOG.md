@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Open-instance hardening
+
+Fixes from a security review of open instances (no `ACCESS_KEY`), for the
+cost one request can cause whatever rate limit the reverse proxy applies.
+
+- `wait_for_quality=true` gives its render slot back while it waits for the
+  quality source and takes it again afterwards. Before, about eight such
+  requests could hold every slot for `QUALITY_WAIT_TIMEOUT` and stall all
+  other renders. The waits themselves are still capped at
+  `POSTER_RENDER_CONCURRENCY` at once, so they can't become unbounded
+  concurrent scraper fetches either.
+- `/debug/canvas` waits no longer than a poster render for a slot
+  (`POSTER_RENDER_QUEUE_TIMEOUT`, then 503) and rejects oversized `year`,
+  `score` and `style` values with a 400. A `resolution=` thousands of digits
+  long is ignored instead of causing a 500.
+- A `quality=` override is now cached and shared between identical requests
+  like any other poster, keyed by the tokens it parses to. Before, any
+  `quality=` value, valid or not, forced a full render on every request.
+  Tokens are put in badge order first, so reordering them can't mint new
+  composites.
+  `quality=NONE` (sent by the Plex and Jellyfin sync scripts) no longer logs
+  a warning, and other unknown tokens log one shortened line per request.
+- New `TRENDING_CHOICE_MAX_LISTS` (default 500) caps how many visitor-chosen
+  trending lists are stored and kept warm. Past it, a new choice replaces
+  the one asked for least recently.
+- Scraper fetch errors no longer log the exception text, which could include
+  the scraper URL and the debrid key in its path.
+- Graphic badge SVG logos are rasterised off the event loop.
+- A TV show no longer shows a film festival prize whose winner has the same
+  TMDB number as a movie (Chappelle's Show, TV 713, showed The Piano's
+  Palme d'Or). The top-prize lists hold movie ids only.
+
 ### HEAD on /poster
 
 - `/poster` answers HEAD as well as GET: the same status and headers, no

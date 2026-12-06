@@ -889,7 +889,10 @@ async def ensure_logo(client, logo: Logo | None) -> None:
             import cairosvg
             resp = await client.get(f"https://image.tmdb.org/t/p/original{logo.path}", timeout=15)
             resp.raise_for_status()
-            png = cairosvg.svg2png(bytestring=resp.content, output_height=300)
+            # Off the loop: rasterising on it stalls every request in this
+            # worker until it is done.
+            png = await asyncio.to_thread(cairosvg.svg2png, bytestring=resp.content,
+                                          output_height=300)
         else:
             resp = await client.get(f"https://image.tmdb.org/t/p/w500{logo.path}", timeout=15)
             resp.raise_for_status()

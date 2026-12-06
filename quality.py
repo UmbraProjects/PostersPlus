@@ -133,16 +133,31 @@ def _ordered_tokens(seen: set[str]) -> list[str]:
 
 
 def parse_quality(quality_param: str) -> list[str]:
-    """Parse a comma-separated quality string into validated tokens."""
+    """Parse a comma-separated quality string into validated tokens, each
+    once, in QUALITY_LABELS (badge) order.  The order is canonical because
+    /poster keys the composite cache on the result: kept as given, the
+    permutations of nine labels made ~1M distinct composites per title.
+
+    "NONE" (what the Plex and Jellyfin sync scripts send for a file with no
+    tokens) is the explicit empty override and passes quietly.  Anything else
+    unknown is logged once per call, shortened: one warning per token let a
+    single long URL flood the log."""
     if not quality_param:
         return []
-    tokens = []
+    tokens: list[str] = []
+    unknown: list[str] = []
     for token in quality_param.split(","):
         token = token.strip()
         if token in QUALITY_LABELS:
-            tokens.append(token)
-        else:
-            logger.warning(f"Unknown quality token ignored: {token!r}")
+            if token not in tokens:
+                tokens.append(token)
+        elif token and token.upper() != "NONE":
+            unknown.append(token)
+    tokens.sort(key=list(QUALITY_LABELS).index)
+    if unknown:
+        shown = ", ".join(repr(t[:20]) for t in unknown[:5])
+        more = f" (+{len(unknown) - 5} more)" if len(unknown) > 5 else ""
+        logger.warning(f"Unknown quality token(s) ignored: {shown}{more}")
     return tokens
 
 
@@ -401,7 +416,10 @@ async def fetch_quality_from_scraper(
         return tokens
 
     except Exception as exc:
-        logger.error(f"Scraper fetch error for {imdb_id}: {type(exc).__name__}: {exc}")
+        # Not {exc}: httpx puts the request URL in its messages, and a
+        # scraper's path carries its config, debrid API key included.
+        logger.error(f"Scraper fetch error for {imdb_id}: {type(exc).__name__} "
+                     f"from {_scraper_host(scraper_url)}")
         return FETCH_FAILED
 
 

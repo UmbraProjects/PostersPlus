@@ -2115,6 +2115,36 @@ def prune_trending_choices(max_age_secs: int) -> int:
         return 0
 
 
+def cap_trending_choices(max_lists: int, keep: str) -> int:
+    """Delete the visitor-chosen lists ("<endpoint>@...") beyond the
+    *max_lists* asked for most recently (by the request note, else when the
+    list was built), never *keep*, the one just stored.  The operator's lists
+    are never counted or deleted.  Returns the number deleted."""
+    if max_lists <= 0:
+        return 0
+    try:
+        with _db_lock:
+            cur = get_db().execute(
+                """
+                DELETE FROM trending_cache WHERE media_type IN (
+                    SELECT media_type FROM trending_cache
+                    WHERE media_type LIKE '%@%' AND media_type != ?
+                    ORDER BY COALESCE(requested_at, cached_at) DESC, media_type
+                    LIMIT -1 OFFSET ?
+                )
+                """,
+                (keep, max(0, max_lists - 1)),
+            )
+            get_db().commit()
+        if cur.rowcount:
+            logger.info(f"Dropped {cur.rowcount} chosen trending list(s) asked for least "
+                        f"recently, keeping {max_lists} (TRENDING_CHOICE_MAX_LISTS)")
+        return cur.rowcount
+    except Exception as exc:
+        logger.error(f"Trending list cap error: {exc}")
+        return 0
+
+
 def set_cached_trending_snapshot(
     media_type: str,
     rankings: dict[str, int],
@@ -2150,6 +2180,11 @@ def set_cached_trending_snapshot(
                 ),
             )
             get_db().commit()
+
+        if _old_entry is None and "@" in media_type:
+            # A visitor's choice stored for the first time: the one that may
+            # take the count past the cap.
+            cap_trending_choices(_cfg.TRENDING_CHOICE_MAX_LISTS, media_type)
 
         # A snapshot that went from populated to empty is an unreadable source
         # far more often than a list that genuinely emptied overnight, and the
