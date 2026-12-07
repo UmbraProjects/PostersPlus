@@ -5297,6 +5297,7 @@ async function fetchServerCaps() {
     if (!resp.ok) return;
     serverCaps = await resp.json();
     serverCapsLoaded = true;
+    addCustomRatingSources(serverCaps.custom_rating_sources || []);
     // A key left in a bookmarked URL after the server dropped its ACCESS_KEY
     // is ignored by the server; don't keep writing it into generated URLs.
     if (serverCaps.access_key_required === false && vEl('cfg-access-key')) {
@@ -6684,6 +6685,44 @@ const RATING_BADGE_SOURCES = [
   { id: 'kitsu',          label: 'Kitsu' },
 ];
 const RATING_BADGES_MAX = 6;
+
+// The instance's own rating sources (CUSTOM_RATING_SOURCES, from /server-caps),
+// offered in every weight set at 0 and as badges.  The saved settings were
+// restored before the caps answered, without them: only their part is put
+// back, so nothing else changed on screen meanwhile is overwritten.
+function addCustomRatingSources(list) {
+  const fresh = list.filter(src => !SOURCE_LABELS[src.id]).map(src => src.id);
+  if (!fresh.length) return;
+  for (const { id, name } of list.filter(src => fresh.includes(src.id))) {
+    SOURCE_LABELS[id] = escHtml(name);
+    RATING_BADGE_SOURCES.push({ id, label: escHtml(name) });
+  }
+  let saved;
+  try { saved = expandParams(new URLSearchParams(localStorage.getItem(SETTINGS_KEY) || '')); }
+  catch { saved = new URLSearchParams(); }
+  for (const [param, id, sources, defaults] of [
+    ['movie_weights', 'movie-weights', MOVIE_SOURCES, DEFAULT_MOVIE_W], ['tv_weights', 'tv-weights', TV_SOURCES, DEFAULT_TV_W],
+    ['anime_movie_weights', 'anime-movie-weights', ANIME_MOVIE_SOURCES, DEFAULT_ANIME_MOVIE_W],
+    ['anime_tv_weights', 'anime-tv-weights', ANIME_TV_SOURCES, DEFAULT_ANIME_TV_W]]) {
+    const w = getWeights(id, sources);
+    for (const src of fresh) { sources.push(src); defaults[src] = 0; w[src] = 0; }
+    for (const [k, v] of (saved.get(param) || '').split(',').map(pair => pair.split(':'))) {
+      if (fresh.includes(k) && v !== undefined) w[k] = parseFloat(v) || 0;
+    }
+    buildWeightSection(id, sources, w);
+  }
+  // The badge lists as saved, if nothing but these sources is missing from them.
+  for (const [param, sitesId, kindsId] of [['rating_badges', 'cfg-rating-badges', 'cfg-rating-badge-kinds'],
+      ['landscape_rating_badge_list', 'cfg-landscape-rating-badges', 'cfg-landscape-rating-badge-kinds']]) {
+    const want = ratingBadgeSources(saved.get(param) || '');
+    if (!want.some(s => fresh.includes(s)) || want.filter(s => !fresh.includes(s)).join(',') !== vEl(sitesId)) continue;
+    _setEl(sitesId, want.join(','));
+    const kinds = ratingBadgeKindsFrom(saved.get(param)).split(',').filter(e => fresh.includes(e.split(':')[0]));
+    _setEl(kindsId, [vEl(kindsId), ...kinds].filter(Boolean).join(','));
+  }
+  buildRatingBadgeList();
+  build();
+}
 
 function ratingBadgeSources(value) {
   const known = new Set(RATING_BADGE_SOURCES.map(s => s.id));

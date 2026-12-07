@@ -18,6 +18,8 @@ graphic badges' marks:
   Kitsu   Simple Icons (CC0)
   Roger Ebert   Material Symbols' thumb_up (Apache-2.0): RogerEbert.com
           publishes no mark, so its badge is Siskel & Ebert's thumbs-up
+  Custom rating sources (CUSTOM_RATING_SOURCES)   the data-URI icon the
+          operator configured; without a usable one the badge is the source's name
   Posters+  the weighted score itself, as the service's own serif "P" (the
           favicon, which ships in static/), gold in a gold ring.  A "+" beside
           it had to shrink the pair to fit the disc and the P lost its weight
@@ -31,6 +33,7 @@ red-to-purple gradient and the thumb in gold on black.
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import logging
 import os
@@ -41,7 +44,8 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw
 
-from config import SCORE_NORMALISERS
+import custom_ratings
+from config import CUSTOM_RATING_SOURCES, SCORE_NORMALISERS
 from graphic_badges import ASSET_DIR, PinnedGone, _runs, commons_url, fetch_pinned
 
 logger = logging.getLogger(__name__)
@@ -50,7 +54,7 @@ logger = logging.getLogger(__name__)
 PROVIDERS = (
     "pplus", "imdb", "tomatoes", "popcorn", "metacritic", "metacriticuser", "letterboxd",
     "trakt", "tmdb", "rogerebert", "myanimelist", "anilist", "kitsu",
-)
+) + tuple(CUSTOM_RATING_SOURCES)
 _MAX_BADGES = 6
 
 SCALES = ("native", "normalized")
@@ -136,6 +140,8 @@ def _keys_for(providers, style: str = "color") -> set[str]:
             keys |= {"rt_lettered" if style == "mono" else "rt_fresh", "rt_rotten"}
         elif p == "popcorn":
             keys |= {"rt_upright", "rt_spilled"}
+        elif p in CUSTOM_RATING_SOURCES:
+            pass   # its icon is a data URI: nothing to fetch
         elif _mark_key(p, 0) not in _LOCAL_MARKS:
             keys.add(_mark_key(p, 0))
     return keys
@@ -351,10 +357,38 @@ _MONO_KNOCK = {"rt_lettered": "white", "rt_upright": "white", "rt_spilled": "whi
                "metacritic": "dark"}
 
 
+_MAX_ICON_SIDE = 2048
+
+
+def _custom_icon(key: str) -> Image.Image | None:
+    """A custom source's data-URI icon, cropped; None when it has none or it
+    isn't a usable image, and the badge prints the source's name instead."""
+    icon = CUSTOM_RATING_SOURCES[key]["icon"]
+    if not icon:
+        return None
+    try:
+        m = custom_ratings.ICON.match(icon)
+        body = base64.b64decode(icon[m.end():], validate=True)
+        if m.group(1) == "svg+xml":
+            import cairosvg
+            body = cairosvg.svg2png(bytestring=body, output_height=_WORK_H)
+        im = Image.open(io.BytesIO(body), formats=("PNG", "WEBP"))
+        # Read off the header: checked before anything is decoded.
+        if max(im.size) > _MAX_ICON_SIDE:
+            raise ValueError(f"{im.width}x{im.height} is over {_MAX_ICON_SIDE} px")
+        return Image.fromarray(np.ascontiguousarray(_crop(np.asarray(im.convert("RGBA")))))
+    except Exception as exc:
+        logger.error(f"Rating badges: {key} icon unusable, its name is shown instead: {exc}")
+        return None
+
+
 @lru_cache(maxsize=None)
 def _mark_rgba(key: str, mono: bool = False) -> Image.Image | None:
     """A badge's mark at _WORK_H, or None when its file isn't on disk.  A
     mono mark is white, for draw_run to tint."""
+    if key in CUSTOM_RATING_SOURCES:
+        im = _custom_icon(key)
+        return _silhouette(im) if im is not None and mono else im
     path = _asset_path(key)
     if not os.path.exists(path):
         return None
@@ -453,6 +487,8 @@ _PERCENT = {"tomatoes", "popcorn", "trakt", "tmdb", "anilist", "kitsu"}
 
 
 def _native(provider: str, value: float) -> str:
+    if provider in CUSTOM_RATING_SOURCES:
+        return custom_ratings.native_text(provider, value)
     if provider in _PERCENT:
         return f"{round(value)}%"
     if provider == "metacritic":
@@ -570,7 +606,10 @@ def rating_run(items: list[tuple[str, float]], font_size: float, scale: str,
         im = badge(provider, value >= _RT_FRESH, row_h, mono)
         if im is not None:
             run += [("mono" if mono else "badge", im), ("gap", font_size * _SCORE_GAP)]
-        run.append(("text", score_text(provider, value, scale, out_of_10)))
+        text = score_text(provider, value, scale, out_of_10)
+        if im is None and provider in CUSTOM_RATING_SOURCES:
+            text = f"{CUSTOM_RATING_SOURCES[provider]['name']} {text}"
+        run.append(("text", text))
     return run
 
 

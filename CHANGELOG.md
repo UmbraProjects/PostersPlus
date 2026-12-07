@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Custom rating sources
+
+- New `CUSTOM_RATING_SOURCES` (Ratings): rating sources of the operator's
+  own, each a URL that answers a title's rating as
+  `{"value": 7.6, "scale": 10}`, with `{type}`, `{imdb_id}`, `{tmdb_id}`,
+  `{title}` and `{year}` filled in.
+- A request uses a source by its slug like a built-in source, in the weights
+  and `rating_badges`; the configurator lists the instance's sources beside
+  the built-in ones. The badge shows the source's icon (a `data:image/...`
+  base64 URI), or its name.
+- A source is asked only for a title whose weight set or badges (by kind) use
+  it. Ratings are cached 6 hours. A poster drawn while a source it uses has no
+  rating is provisional, and the source is asked again a minute later, so a
+  title the source was still looking up gets its rating on the next render
+  instead of after the composite TTL. A second "no rating" is final for 10
+  minutes and the poster is cached as usual. A source that errors or times
+  out is left alone for a minute, for every title. Instances without the
+  setting render exactly as before.
+
 ### Open-instance hardening
 
 Fixes from a security review of open instances (no `ACCESS_KEY`), for the
