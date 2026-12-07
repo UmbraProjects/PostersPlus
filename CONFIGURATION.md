@@ -167,6 +167,7 @@ Grouped as the admin dashboard groups them. Defaults apply when neither the dash
 | `IMDB_DATASET_REFRESH_HOURS` | `24` | How often the dataset is re-downloaded. Only used when `IMDB_DATASET_ENABLED` is `true`. |
 | `IMDB_DATASET_MIN_VOTES` | `10` | Titles with fewer IMDb votes than this are ignored, as the rating minimum votes does for MDBList sources. Only used when `IMDB_DATASET_ENABLED` is `true`. |
 | `RATING_MIN_VOTES` | `10` | A rating source with fewer votes than this is ignored for the weighted score. |
+| `CUSTOM_RATING_SOURCES` | - | JSON array of {"name", "url", "icon"?} sources, each URL answering a title's rating as {"value": 7.6, "scale": 10}. Placeholders: {type} (movie / series), {imdb_id}, {tmdb_id}, {title}, {year}. Requests pick them by name, lowercased letters and digits only, in their weights and rating badges. icon: a data:image/... base64 URI (png, webp or svg+xml). |
 
 #### Caching
 

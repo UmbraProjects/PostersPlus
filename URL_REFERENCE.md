@@ -561,6 +561,21 @@ The source lists are what MDBList actually returns for anime. Anime films carry 
 
 `debug=1` reports `is_anime` and the `rating_weights` a title was scored with.
 
+### Custom Rating Sources
+
+The operator can add rating sources of their own with `CUSTOM_RATING_SOURCES`, a JSON array of `{"name", "url", "icon"?}`:
+
+```json
+[{"name": "Critics", "url": "https://ratings.example/rating/{type}/{imdb_id}"}]
+```
+
+- `url` is called for each title with its placeholders filled in, URL-encoded: `{type}` (`movie` or `series`), `{imdb_id}`, `{tmdb_id}`, `{title}` (TMDB's title, in the request's language) and `{year}`. A title missing one of the values it uses is skipped for that source.
+- The answer is an HTTP 200 with JSON `{"value": 7.6, "scale": 10}`. `scale` defaults to 10, and `value` must be between 0 and `scale`. Anything else (another status, a redirect, other JSON) is no rating.
+- A request uses a source by its name in lowercase letters and digits (`critics`), like a built-in source: in `movie_weights` / `tv_weights` (`movie_weights=critics:0.5,letterboxd:0.5`), the anime weights and `rating_badges`. It is asked only for a title whose weight set counts it or whose badges show it (after `rating_badges` kinds). The score is put out of 100 for the weights. A source the server doesn't have is ignored. The URL itself can't be sent in a request.
+- `icon` (optional, a `data:image/png;base64,…`, `data:image/webp;base64,…` or `data:image/svg+xml;base64,…` URI, at most 2048 px a side) is the source's badge mark. Without one, or when it isn't a usable image, the badge prints the source's name before its score. `rating_badge_scale=native` prints the score on the source's own scale (`7.6`).
+- Ratings are cached for 6 hours. A source may answer "no rating" for a title it is still looking up, so a poster drawn without a source it uses is kept only briefly (`PROVISIONAL_CACHE_TTL`) and the source is asked again a minute later. A second "no rating" is taken as final for 10 minutes and the poster is kept as usual.
+- A source that errors or doesn't answer within 3.5 s is not asked again for a minute, for any title; meanwhile its rating counts as missing and posters that use it stay short-lived.
+
 ### Rating Badges
 
 `accent_bar_style=edge` (default `floating`) draws the portrait Rating Bar (`rating_display_mode=1`) as landscape's: a thin strip along the very bottom edge, flush left and as long as the score, in the same palette and glow, instead of the floating bar `accent_bar_bottom_ratio` places. `bar_bottom_inset` raises it by the client's crop.

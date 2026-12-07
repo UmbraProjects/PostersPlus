@@ -958,6 +958,7 @@ from awards import dominant_frost_rgb, _frosted_tint
 from awards import FETCH_FAILED, _RateLimited, draw_award_badge, draw_award_sash, parse_mdblist_awards, reconcile_cached_awards
 from awards import _SIDE_MARGIN as awards_side_margin, side_chip_band, _notch_heights as notch_heights
 import certifications
+import custom_ratings
 import graphic_badges
 import rating_badges
 import trending_rank
@@ -9059,6 +9060,8 @@ async def server_caps(request: Request, access_key: str = ""):
         "sash_priority_diff_bases": {k: list(v) for k, v in _SASH_DIFF_BASES.items()},
         "imdb_dataset_enabled":  imdb_dataset.is_enabled(),
         "imdb_dataset_titles":   imdb_dataset.row_count(),
+        # Offered beside the built-in sources in the weights and rating badges.
+        "custom_rating_sources": [{"id": k, "name": v["name"]} for k, v in _cfg.CUSTOM_RATING_SOURCES.items()],
         # Largest resolution= the configurator may offer (MAX_POSTER_RESOLUTION);
         # at the default canvas width it hides the control altogether.
         "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
@@ -11776,6 +11779,23 @@ async def get_poster(
         _anime_scores_pending = _anime_scores_pending or pending
         return ratings
 
+    _custom_ratings_missing = False
+
+    async def _with_custom_ratings(ratings):
+        # Only the sources this title's badges (by kind, as rating_badge_kinds
+        # narrows them below) and weight set use.
+        nonlocal _custom_ratings_missing
+        _series = type in ("tv", "series")
+        _kind = ("s" if _series else "f") if is_anime or is_anime_rated(ratings) else "t" if _series else "m"
+        sources = custom_ratings.wanted(_cfg.CUSTOM_RATING_SOURCES, rating_badges.for_kind(
+            rcfg.rating_badges, rcfg.rating_badge_kinds, _kind) if _shows_rating_badges(rcfg) else "",
+            _weights_for(ratings))
+        ratings, missing = await custom_ratings.merge(
+            client, ratings, sources, media_type=type, imdb_id=effective_imdb_id,
+            tmdb_id=tmdb_id if has_tmdb_id else None, title=title, year=release_year)
+        _custom_ratings_missing = _custom_ratings_missing or missing
+        return ratings
+
     def _weights_for(ratings: dict) -> dict:
         return _select_rating_weights(
             ratings, type, anime_native=is_anime,
@@ -13209,6 +13229,7 @@ async def get_poster(
             ratings_dict     = _merge_imdb_dataset_rating(ratings_dict, effective_imdb_id, rcfg)
             ratings_dict     = _merge_direct_tmdb_rating(ratings_dict, tmdb_data, rcfg)
             ratings_dict     = await _with_anime_scores(ratings_dict)
+            ratings_dict     = await _with_custom_ratings(ratings_dict)
             rating_weights   = _weights_for(ratings_dict)
             score            = calculate_weighted_score(
                 ratings_dict,
@@ -13283,6 +13304,7 @@ async def get_poster(
                 ratings_dict = _merge_imdb_dataset_rating(ratings_dict, effective_imdb_id, rcfg)
                 ratings_dict = _merge_direct_tmdb_rating(ratings_dict, tmdb_data, rcfg)
                 ratings_dict = await _with_anime_scores(ratings_dict)
+                ratings_dict = await _with_custom_ratings(ratings_dict)
                 rating_weights = _weights_for(ratings_dict)
                 score = calculate_weighted_score(
                     ratings_dict,
@@ -13980,6 +14002,8 @@ async def get_poster(
         #   _rating_badges_missing — a provider's mark couldn't be fetched yet.
         #   _anime_scores_pending  — an AniList / Kitsu score it wanted didn't
         #                            arrive (see _fill_anime_scores).
+        #   _custom_ratings_missing — likewise a custom rating source's
+        #                            (custom_ratings.merge).
         #   _detection_timed_out  — the text scan outran _DETECTION_WAIT_SECS.
         #   _imdb_link_unverified  — TMDB couldn't be asked whether the IMDb id
         #                            sent beside the TMDB id is its own; kept
@@ -13994,7 +14018,7 @@ async def get_poster(
         _render_provisional = bool(
             quality_pending or _detection_deferred or rating_failed
             or _rating_backoff_active or _anime_art_missing or _cinemeta_missing
-            or _rating_badges_missing or _anime_scores_pending
+            or _rating_badges_missing or _anime_scores_pending or _custom_ratings_missing
             or _imdb_link_unverified or _detection_timed_out
             or _detection_unavailable
             or bool(tmdb_data.get("genres_unsettled"))
