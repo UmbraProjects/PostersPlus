@@ -9,7 +9,7 @@ fastapi>=0.100,<1.0
 # Below 1.46: its logs get_logger() takes only the name, while FastAPI's built-in
 # telemetry passes version and schema_url too, so every request raised a
 # TypeError (500 on every endpoint, /health included) on images built with it.
-opentelemetry-api>=1.45.2,<1.46
+opentelemetry-api>=1.45.2,<1.47
 uvicorn>=0.20,<1.0
 Pillow>=13.0,<14
 httpx>=0.25,<1.0
