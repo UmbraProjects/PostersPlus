@@ -2504,7 +2504,8 @@ class RequestConfig:
     landscape_info_scale: float = 1.0   # size of the landscape "Genre • Year • Score" line
     landscape_score_out_of_10: bool = False   # "8.7" rather than "87" on that line
     # The glyph before that line's score: "bullet" ("• 87"), "pip" (the
-    # portrait bar) or "star" ("★ 87", as Clean labels it).  The older
+    # portrait bar) or "star" ("★ 87", as Clean labels it); "bullet_star" and
+    # "pip_star" divide with the first and label with the second.  The older
     # landscape_score_star=true means "star".
     landscape_rating_separator: str = "bullet"
     # ...and between the other fields (genre, year): "bullet" or "pip", as
@@ -3437,7 +3438,7 @@ def build_request_config(params: dict) -> RequestConfig:
     cfg.landscape_info_scale  = _f("landscape_info_scale",  cfg.landscape_info_scale,  0.5, 2.0)
     cfg.landscape_score_out_of_10 = _b("landscape_score_out_of_10", cfg.landscape_score_out_of_10)
     _lrsep = (params.get("landscape_rating_separator") or "").strip().lower()
-    if _lrsep in ("bullet", "pip", "star", "bullet_star"):
+    if _lrsep in ("bullet", "pip", "star", "bullet_star", "pip_star"):
         cfg.landscape_rating_separator = _lrsep
     elif _b("landscape_score_star", False):
         cfg.landscape_rating_separator = "star"

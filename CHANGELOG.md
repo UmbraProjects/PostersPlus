@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Bar + Star rating separator
+
+- **Bar + Star** (`pip_star`) is a Rating Separator on both shapes: a bar
+  divides the score off and a star labels it (Genre | Year | ★ 87). Set
+  separately for portrait's Minimalist mode (`minimalist_rating_separator`)
+  and for landscape (`landscape_rating_separator`).
+
 ### Open-instance hardening
 
 Fixes from a security review of open instances (no `ACCESS_KEY`), for the

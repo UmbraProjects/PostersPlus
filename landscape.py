@@ -1091,7 +1091,8 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
     the score, as Minimalist's Rating Separator is on a portrait: "bullet"
     like the rest of the row, "pip" the bar, or "star", which labels the
     score the way Clean does (`Genre • Year ★ 87`) and gives a lone score
-    one of its own.  The star and the bar are the text's colour, not the
+    one of its own.  "bullet_star" and "pip_star" divide with the bullet or
+    the bar and label with the star.  The star and the bar are the text's colour, not the
     bullets' — the star names the number, and a faint bar would vanish.
 
     ``field_sep`` (landscape_separator) is the separator between the other
@@ -1175,13 +1176,12 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
             text, fill = part
             if rating_sep == "star" and part is score_part and run is None:
                 out.append(("★ " if i == 0 else star_sep, _MUTED))
-            elif rating_sep == "bullet_star" and part is score_part and run is None:
-                # The bullet divides as everywhere on the row; the ★ labels
-                # the score.
+            elif rating_sep in ("bullet_star", "pip_star") and part is score_part and run is None:
+                # The bullet or bar divides; the ★ labels the score.
                 if i:
-                    out.append((sep, _SEPARATOR))
+                    out.append((_PIP, _MUTED) if rating_sep == "pip_star" else (sep, _SEPARATOR))
                 out.append(("★ ", _MUTED))
-            elif rating_sep == "pip" and part is score_part and i:
+            elif rating_sep in ("pip", "pip_star") and part is score_part and i:
                 out.append((_PIP, _MUTED))
             elif i and field_sep == "pip" and part is not score_part:
                 out.append((_PIP, _MUTED))

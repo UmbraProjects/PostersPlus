@@ -3262,11 +3262,12 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                 <div class="segmented" data-for="cfg-landscape-sep"></div>
               </div>
               <div class="field landscape-only" id="landscape-rating-sep-field">
-                <label class="field-label" data-tip="Glyph in front of the score, as Minimalist's Rating Separator is on a portrait. Bullet matches the rest of the line, Bar draws the portrait's bar, and Star labels the score the way Clean does (Genre • Year ★ 87), and Bullet + Star does both (Genre • Year • ★ 87). With Rating Badges on, the star gives way to a bullet, as the badges label the scores themselves.">Rating Separator</label>
+                <label class="field-label" data-tip="Glyph in front of the score, as Minimalist's Rating Separator is on a portrait. Bullet matches the rest of the line, Bar draws the portrait's bar, and Star labels the score the way Clean does (Genre • Year ★ 87). Bar + Star and Bullet + Star do both: a bar or bullet divides the score off, and a star labels it (Genre • Year • ★ 87). With Rating Badges on, the badges label the scores themselves, so the star goes: Star draws a bullet, and the other two just their bar or bullet.">Rating Separator</label>
                 <select class="segmented-source" id="cfg-landscape-rating-sep" onchange="build(); queuePreviewReload()">
                   <option value="bullet" selected>Bullet</option>
                   <option value="pip">Bar</option>
                   <option value="star">Star</option>
+                  <option value="pip_star">Bar + Star</option>
                   <option value="bullet_star">Bullet + Star</option>
                 </select>
                 <div class="segmented" data-for="cfg-landscape-rating-sep"></div>
@@ -9437,10 +9438,11 @@ function updateRatingBadgeRows() {
   // The landscape Bar puts them only where its label carries the score.
   document.getElementById('landscape-rating-badges-row').style.display = (hideRating || !parts.badges) ? 'none' : '';
   // Badges stand in for the score's ★: the landscape Rating Separator's
-  // Star and Bullet + Star then draw a bullet, and Minimalist's has nothing
+  // Star and Bullet + Star then draw a bullet, Bar + Star a bar (all choices
+  // Bullet and Bar already cover), and Minimalist's has nothing
   // in front of the score to style at all (see _updateMinimalistRows).
   const lBadges = c('tog-landscape-rating-badges') && !!vEl(rbSitesId(true));
-  _hideOptions('cfg-landscape-rating-sep', lBadges ? ['star', 'bullet_star'] : []);
+  _hideOptions('cfg-landscape-rating-sep', lBadges ? ['star', 'pip_star', 'bullet_star'] : []);
 }
 
 // The text colour is the dark pills'; the glass picks its own ink.
@@ -11535,7 +11537,7 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
     _setEl('cfg-landscape-info-scale', p.get('landscape_info_scale') || '1.00');
     _setEl('tog-landscape-score-10',   p.get('landscape_score_out_of_10') || 'false');
     { const _lrsep = (p.get('landscape_rating_separator') || '').toLowerCase();
-      _setEl('cfg-landscape-rating-sep', ['bullet', 'pip', 'star', 'bullet_star'].includes(_lrsep) ? _lrsep
+      _setEl('cfg-landscape-rating-sep', ['bullet', 'pip', 'star', 'bullet_star', 'pip_star'].includes(_lrsep) ? _lrsep
         : (!['', '0', 'false', 'no'].includes((p.get('landscape_score_star') || '').trim().toLowerCase()) ? 'star' : 'bullet')); }
     _setEl('cfg-landscape-sep', (p.get('landscape_separator') || '').toLowerCase() === 'pip' ? 'pip' : 'bullet');
     _setEl('tog-landscape-info-center', p.get('landscape_info_center') || 'false');

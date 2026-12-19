@@ -421,6 +421,39 @@ class LandscapeLogoAndBadgeTests(unittest.TestCase):
         self.assertIn('"landscape_rating_separator": "bullet_star"', main._render_config_signature(
             main.build_request_config({"landscape_rating_separator": "bullet_star"})))
 
+    def test_bar_and_star_both(self):
+        # As Bullet + Star, divided by the bar; alone, just the star, and with
+        # rating badges, just the bar.
+        texts, pips = [], []
+        real_draw, real_pill = landscape.ImageDraw.Draw, landscape._cairo_pill_mask
+
+        def spy(im, *a, **k):
+            d = real_draw(im, *a, **k)
+            real_text = d.text
+            d.text = lambda xy, text, *a, **k: (texts.append(text), real_text(xy, text, *a, **k))[1]
+            return d
+
+        def drawn(genre, year, score, **kw):
+            texts.clear()
+            pips.clear()
+            with mock.patch.object(landscape.ImageDraw, "Draw", spy), \
+                    mock.patch.object(landscape, "_cairo_pill_mask",
+                                      lambda *a: (pips.append(a), real_pill(*a))[1]):
+                landscape._draw_info_strip(Image.new("RGBA", (1000, 563)), genre, year,
+                                           score, rating_sep="pip_star", **kw)
+            return list(reversed(texts)), len(pips)
+
+        self.assertEqual(drawn("Drama", "2024", 87), (["Drama", "  •  ", "2024", "★ ", "87"], 1))
+        self.assertEqual(drawn("Drama", "2024", 87, field_sep="pip"), (["Drama", "2024", "★ ", "87"], 2))
+        self.assertEqual(drawn("", None, 87), (["★ ", "87"], 0))
+        self.assertEqual(drawn("Drama", "2024", "N/A"), (["Drama", "  •  ", "2024"], 0))
+        badged, bars = drawn("Drama", "2024", 87, rating_items=[("imdb", 87)])
+        self.assertNotIn("★ ", badged)
+        self.assertEqual(bars, 1)
+        cfg = main.build_request_config({"landscape_rating_separator": "pip_star"})
+        self.assertEqual(cfg.landscape_rating_separator, "pip_star")
+        self.assertIn('"landscape_rating_separator": "pip_star"', main._render_config_signature(cfg))
+
     def test_minimalist_bar_and_star(self):
         # Bar + Star (pip_star) in Minimalist Rating and Both modes draws the
         # solid bar as the separator and labels the score with ★.
