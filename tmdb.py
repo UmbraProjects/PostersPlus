@@ -617,6 +617,22 @@ def tmdb_keywords_true_story(data: dict) -> bool | None:
     )
 
 
+# A dropped connection: TMDB (or something in front of it) closing a pooled
+# keep-alive connection mid-request, which httpx reports as
+# "Server disconnected without sending a response".  Not timeouts: a slow
+# TMDB asked again under load only waits twice as long.
+_DROPPED_CONNECTION = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
+
+
+async def _get_once_more_if_dropped(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
+    """GET, asked once more on a fresh connection when the first one drops."""
+    try:
+        return await client.get(url, **kwargs)
+    except _DROPPED_CONNECTION as exc:
+        logger.warning(f"Connection dropped ({type(exc).__name__}) for {url.split('?')[0]} — retrying once")
+        return await client.get(url, **kwargs)
+
+
 async def fetch_poster_metadata(
     client: httpx.AsyncClient,
     tmdb_id: str,
@@ -693,7 +709,8 @@ async def fetch_poster_metadata(
     _img_langs = ",".join(_tmdb_include_image_languages(logo_language, secondary_language))
 
     logger.info(f"External API Call: Requested meta from TMDB for {tmdb_id}")
-    resp = await client.get(
+    resp = await _get_once_more_if_dropped(
+        client,
         f"https://api.themoviedb.org/3/{endpoint}/{tmdb_id}",
         params={
             "api_key": tmdb_key,
