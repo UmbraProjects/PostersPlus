@@ -106,11 +106,51 @@ Landscape renders skip stream-quality fetching unless their Graphic Badges show 
 
 ### Poster resolution
 
-`resolution` sets the width of a portrait poster, always 2:3: `500` (the default, 500×750), `780` (780×1170, from TMDB's `w780` art), or `1000`, `1500` or `2000`, drawn from the original art (usually 2000×3000) shrunk to fit. Backdrop crops and title logos come from the originals at every size above 500. The layout is the same at any size: fixed-pixel settings such as `badge_height`, `badge_gap` and `score_glow_blur` are still given for the 500-wide canvas and scale with it. `high` and `hd` are accepted for `780`; any other value, and every landscape render, stays at 500×750.
+`resolution` controls the output width of both portrait and landscape posters. The output height is calculated automatically to preserve the aspect ratio.
 
-Measured against 500, a render costs about 2× the CPU and file size at 780, 3× at 1000, 7× at 1500 and 12× at 2000, and a 2000 render needs well over a gigabyte of memory at its peak — the larger sizes are for trying out.
+**Portrait posters** are always 2:3:
 
-The first request for each title at a new size fetches its larger art once. A larger size only shows where a client draws the poster more than ~500 physical pixels wide — a detail or hero view, a tablet, a large poster on a high-density phone; a TV grid tile is usually far smaller, so the extra detail is scaled away. Each size is cached separately, and URLs without the parameter keep their existing cached composites.
+| Resolution | Output dimensions | Artwork source |
+|---|---:|---|
+| `500` (default) | 500×750 | TMDB `w500` |
+| `780` | 780×1170 | TMDB `w780` |
+| `1000` | 1000×1500 | Original artwork |
+| `1500` | 1500×2250 | Original artwork |
+| `2000` | 2000×3000 | Original artwork |
+
+**Landscape posters** are always 16:9:
+
+| Resolution | Output dimensions |
+|---|---:|
+| `500` | 500×281 |
+| `780` | 780×439 |
+| `1000` | 1000×563 |
+| `1500` | 1500×844 |
+| `1920` | 1920×1080 |
+| `2000` | 2000×1125 |
+| `2560` | 2560×1440 |
+| `3000` | 3000×1688 |
+| `3840` | 3840×2160 |
+
+Landscape resolutions above `1280` use TMDB's original backdrop artwork when available. Smaller resolutions use the `w1280` artwork. If the available source artwork is smaller than the requested output, it is upscaled; requesting a 4K output does not guarantee native 4K source artwork.
+
+For example, append `&resolution=3840` to a landscape poster URL to request a 3840×2160 output:
+
+```
+https://yourdomain.com/poster?tmdb_id=550&type=movie&shape=landscape&resolution=3840
+```
+
+The server enforces two independent limits:
+- **Maximum poster resolution** controls the maximum width of portrait posters.
+- **Maximum landscape resolution** controls the maximum width of landscape posters.
+
+These limits are configured separately in Admin Settings. A requested resolution above the applicable limit is clamped to that limit.
+
+If `resolution` is omitted, portrait posters use the default 500px width, while landscape posters use the configured default landscape width.
+
+Higher resolutions require considerably more CPU time, memory and cache storage. Larger outputs are most useful when the client displays artwork at a correspondingly large physical size. A TV grid tile, for example, may not benefit visibly from a 4K image if the client scales it down.
+
+Each resolution is cached separately, so requesting a different resolution generates and caches a separate composite. Existing URLs without an explicit `resolution` parameter continue to use their respective defaults.
 
 ### Art gain, fade curve, logo punch, shadow and fit
 
