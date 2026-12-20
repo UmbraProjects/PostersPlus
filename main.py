@@ -1071,7 +1071,7 @@ from ratings import (
     _score_color_alt,
     _score_color_metal,
 )
-from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art
+from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art, landscape_canvas, set_landscape_canvas
 # How long a poster rendered while its trending list was unreadable is kept:
 # the same as that list's retry cooldown.
 from tmdb import _TRENDING_SOURCE_RETRY_SECS as _TRENDING_UNREAD_TTL
@@ -1082,6 +1082,19 @@ import anime
 import art_overrides
 import award_lists
 from mdblist_batch import RatingBatcher
+
+# Supported landscape canvas widths (16:9).
+# Includes portrait-supported sizes plus larger landscape sizes.
+LANDSCAPE_WIDTHS = tuple(sorted({
+    500,
+    780,
+    1280,
+    1500,
+    1920,
+    2560,
+    3000,
+    3840,
+}))
 
 # Live renders that miss the rating cache within the batch window of each
 # other, on the same route, type and key, share one bulk request
@@ -2450,12 +2463,18 @@ class RequestConfig:
     # "portrait" (default, unchanged) | "landscape".  Landscape is a separate
     # renderer, not a variant of the portrait layout — see landscape.py.
     shape: str = "portrait"
-    # Portrait canvas width, 2:3: 500 (the default), 780 (TMDB's w780 art), or
-    # 1000 / 1500 / 2000 (the original art, shrunk to fit) — tmdb.POSTER_WIDTHS.
-    # "resolution" in the URL.  Landscape ignores it.
+    # Portrait canvas width, 2:3.
+    # "resolution" in the URL.
+    poster_width: int = 500
+    # Landscape canvas width, 16:9. Defaults to config.LANDSCAPE_WIDTH.
+    # Uses the same "resolution" URL parameter as portrait.
     # Fixed-pixel settings (badge height/gap, glow blur) are given at 500 and
     # scaled to the canvas at render time — see _scale_render_cfg.
     poster_width: int = 500
+    landscape_width: int = max(
+        w for w in LANDSCAPE_WIDTHS
+        if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
+    )
     # Which art the landscape renderer draws on:
     #   "textless" — the language-neutral backdrop, with our logo composited
     #   "original" — the highest-voted language-tagged backdrop (title treatment
@@ -3165,7 +3184,7 @@ _LANDSCAPE_BADGE_TUNING: dict[str, tuple[float, float]] = {
     "landscape_badge_y":             (-0.07, 0.30),
 }
 
-_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
+_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": _cfg.LANDSCAPE_WIDTH, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
                               "trending_list": "",
                               "rating_badge_style": "color",
                               "cinema_greyscale_without_sash": False, "trending_style": "sash",
@@ -3408,15 +3427,29 @@ def build_request_config(params: dict) -> RequestConfig:
 
     cfg.shape = _normalise_shape(params.get("shape"))
     _res = (params.get("resolution") or "").strip().lower()
+
     # Length-capped before int(): past 4300 digits int() raises (CPython's
     # conversion limit), which was an unhandled 500.
     _res_width = {"high": 780, "hd": 780}.get(_res) or (
-        int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None)
-    if _res_width in POSTER_WIDTHS and cfg.shape != "landscape":
-        # Capped by the operator (MAX_POSTER_RESOLUTION): above it, the largest
-        # allowed size, so a client asking for 2000 still gets a poster.
-        _res_cap = max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH)
-        cfg.poster_width = max(w for w in POSTER_WIDTHS if w <= min(_res_width, _res_cap))
+        int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None
+    )
+
+    if cfg.shape == "landscape":
+        if _res_width in LANDSCAPE_WIDTHS:
+            _res_cap = _cfg.MAX_LANDSCAPE_RESOLUTION
+
+            cfg.landscape_width = max(
+                w for w in LANDSCAPE_WIDTHS
+                if w <= min(_res_width, _res_cap)
+            )
+    else:
+        if _res_width in POSTER_WIDTHS:
+            _res_cap = max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH)
+
+            cfg.poster_width = max(
+                w for w in POSTER_WIDTHS
+                if w <= min(_res_width, _res_cap)
+            )
     _ls_art = (params.get("landscape_art") or "").strip().lower()
     if _ls_art in ("textless", "original"):
         cfg.landscape_art = _ls_art
@@ -4986,11 +5019,11 @@ _GENRE_LABEL_OVERRIDES: dict[str, str] = {
 
 
 def _make_landscape_canvas(genre_ids: list[int] | None = None) -> Image.Image:
-    """The no-art canvas at 16:9.  Same genre tint and gradient as the portrait
-    one — only the canvas it is painted on differs."""
-    return _make_fallback_canvas(genre_ids,
-                                 size=(_cfg.LANDSCAPE_WIDTH, _cfg.LANDSCAPE_HEIGHT))
-
+    """The no-art canvas at 16:9 using the current request's dimensions."""
+    return _make_fallback_canvas(
+        genre_ids,
+        size=landscape_canvas()
+    )
 
 def _make_fallback_canvas(genre_ids: list[int] | None = None,
                           size: tuple[int, int] | None = None) -> Image.Image:
@@ -11383,6 +11416,8 @@ async def get_poster(
         # Every art fetch below reads it: the right TMDB size, its own cache
         # key, fitted to this canvas.  Scoped to this request's task.
         set_poster_canvas(rcfg.poster_width)
+    if rcfg.shape == "landscape":
+        set_landscape_canvas(rcfg.landscape_width)
 
     # Anime is essentially always Japanese, so the foreign-language slot says
     # nothing here — but ranked highly (a reasonable choice for live-action,
