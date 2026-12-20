@@ -52,7 +52,7 @@ Seperate env file:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/Tetrax-10/postersplus:dev
+    image: ghcr.io/tetrax-10/postersplus-4k-backdrops:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -67,7 +67,7 @@ Environment inside the compose:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/Tetrax-10/postersplus:dev
+    image: ghcr.io/tetrax-10/postersplus-4k-backdrops:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
