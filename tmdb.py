@@ -152,6 +152,10 @@ _POSTER_CANVAS: ContextVar[tuple[int, int]] = ContextVar(
     "poster_canvas", default=(POSTER_WIDTH, POSTER_HEIGHT)
 )
 
+_LANDSCAPE_CANVAS: ContextVar[tuple[int, int]] = ContextVar(
+    "landscape_canvas", default=(LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT)
+)
+
 # Canvas widths a request may ask for, and the TMDB poster size fetched for
 # each — the smallest TMDB rendition at least as wide as the canvas.  Above
 # 780 that is the original (usually 2000x3000), shrunk to the canvas here.
@@ -168,6 +172,16 @@ def poster_canvas() -> tuple[int, int]:
 def set_poster_canvas(width: int) -> None:
     """Render this request's portrait art at *width* (a POSTER_WIDTHS key), 2:3."""
     _POSTER_CANVAS.set((width, width * POSTER_HEIGHT // POSTER_WIDTH))
+
+def landscape_canvas() -> tuple[int, int]:
+    """Return this request's landscape canvas dimensions."""
+    return _LANDSCAPE_CANVAS.get()
+
+
+def set_landscape_canvas(width: int) -> None:
+    """Set this request's landscape canvas width, preserving 16:9."""
+    height = (width * 9 + 8) // 16
+    _LANDSCAPE_CANVAS.set((width, height))
 
 
 def _canvas_suffix(size: tuple[int, int]) -> str:
@@ -1032,9 +1046,10 @@ def backdrop_image_cache_key(tmdb_id: str, backdrop_path: str, avoid_text: bool)
 
 
 def landscape_image_cache_key(tmdb_id: str, backdrop_path: str) -> str:
+    width, height = landscape_canvas()
     return (
         f"landscape_{_id_token(tmdb_id)}_{_art_token(backdrop_path)}"
-        f"_{LANDSCAPE_WIDTH}x{LANDSCAPE_HEIGHT}"
+        f"_{width}x{height}"
     )
 
 
@@ -1445,7 +1460,7 @@ def normalise_landscape(image: Image.Image) -> Image.Image:
     Backdrops are already 16:9, so this is effectively a resize; the cover maths
     is kept so the odd 1.85:1 or 2:1 source is centred rather than squashed.
     """
-    target_w, target_h = LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT
+    target_w, target_h = landscape_canvas()
     src_w, src_h = image.size
     if (src_w, src_h) == (target_w, target_h):
         return image
@@ -1473,9 +1488,10 @@ async def fetch_landscape_image(
     Cached separately from the portrait backdrop crop of the same asset; the two
     are different images and must not share a key.
     """
+    size = landscape_canvas()
     cache_key = landscape_image_cache_key(tmdb_id, backdrop_path)
     image = await asyncio.to_thread(
-        _cached_art, cache_key, (LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT), normalise_landscape
+        _cached_art, cache_key, size, normalise_landscape
     )
     if image is not None:
         logger.info(f"TMDB landscape cache hit for {tmdb_id}")
@@ -1483,8 +1499,8 @@ async def fetch_landscape_image(
 
     def _decode_and_store(content: bytes) -> Image.Image:
         raw = Image.open(io.BytesIO(content))
-        if raw.format == "JPEG" and raw.width >= LANDSCAPE_WIDTH * 2 and raw.height >= LANDSCAPE_HEIGHT * 2:
-            raw.draft("RGB", (LANDSCAPE_WIDTH * 2, LANDSCAPE_HEIGHT * 2))
+        if raw.format == "JPEG" and raw.width >= size[0] * 2 and raw.height >= size[1] * 2:
+            raw.draft("RGB", (size[0] * 2, size[1] * 2))
         image = normalise_landscape(raw.convert("RGB"))
         _store_art(cache_key, image)
         return image.convert("RGBA")
@@ -1501,7 +1517,11 @@ async def fetch_landscape_image(
         content = await _get_art(client, backdrop_path, follow_redirects=True)
     else:
         logger.info(f"External API Call: Requested landscape backdrop from TMDB for {tmdb_id}")
-        content = await _get_art(client, f"https://image.tmdb.org/t/p/w1280{backdrop_path}")
+        tmdb_size = "original" if size[0] > 1280 else "w1280"
+        content = await _get_art(
+            client,
+            f"https://image.tmdb.org/t/p/{tmdb_size}{backdrop_path}"
+        )
 
     return await asyncio.to_thread(_decode_and_store, content)
 
@@ -1514,7 +1534,7 @@ _PORTRAIT_CUT_Y = 0.3
 def _landscape_from_portrait(image: Image.Image) -> Image.Image:
     """A 16:9 cut of a portrait image at the landscape canvas: across its full
     width, centred on its faces where it has any, else _PORTRAIT_CUT_Y down."""
-    target_w, target_h = LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT
+    target_w, target_h = landscape_canvas()
     if image.width / image.height >= target_w / target_h:
         return normalise_landscape(image)
     scale = target_w / image.width
@@ -1544,9 +1564,10 @@ async def fetch_landscape_crop(
     """A poster cut to the landscape canvas (landscape_poster_crop), for a
     title with no backdrop anywhere.  A TMDB poster is fetched at w780, which
     a 1000-wide cut barely enlarges."""
+    size = landscape_canvas()
     cache_key = landscape_image_cache_key(tmdb_id, poster_path) + "_pcut"
     image = await asyncio.to_thread(
-        _cached_art, cache_key, (LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT), normalise_landscape
+        _cached_art, cache_key, size, normalise_landscape
     )
     if image is not None:
         logger.info(f"Landscape poster cut cache hit for {tmdb_id}")
@@ -1561,7 +1582,11 @@ async def fetch_landscape_crop(
         content = await _get_art(client, poster_path, follow_redirects=True)
     else:
         logger.info(f"External API Call: Requested poster from TMDB for a landscape cut of {tmdb_id}")
-        content = await _get_art(client, f"https://image.tmdb.org/t/p/w780{poster_path}")
+        tmdb_size = "original" if size[0] > 780 else "w780"
+        content = await _get_art(
+            client,
+            f"https://image.tmdb.org/t/p/{tmdb_size}{poster_path}"
+        )
 
     def _decode_and_store(content: bytes) -> Image.Image:
         image = _landscape_from_portrait(Image.open(io.BytesIO(content)).convert("RGBA"))
