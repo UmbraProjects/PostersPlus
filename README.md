@@ -1,3 +1,15 @@
+## This fork adds support for 4k landscape images, so it can be used as backdrops+ 😉
+
+Go to **Admin Settings** and set **Maximum landscape resolution** to your preferred value. Make sure to add the selected resolution to your configuration URL as well. For example, append `&resolution=3840` to the end of the URL.
+
+I use this config for 4k backdrop
+
+```
+https://postersplus.example.com/poster?tmdb_id={tmdb_id?}&imdb_id={imdb_id?}&stremio_id={id}&type={type}&shape={shape}&pc=stremio_tv_nuvio&tg=medium&_bgr=off&_vpct=0&_vpcb=0&_hg=1&_hy=1&_hr=1&_tx=1&_sm=hidden&bp=bottom_left&_bs=0.60&_is=0.60&_ip=bottom_left&trs=direct&mw=lb:0&tw=tk:0&lp=english,original,text&fbs=photoreal&rsd=0&ard=0&slr=1.20&shr=0.135&bdm=7&bms=5&resolution=3840
+```
+
+`&resolution=1920` is good for mid range servers.
+
 # PostersPlus
 
 A self-hosted poster service that puts ratings, award sashes, quality badges and title logos onto movie and TV artwork. It works with AIOMetadata, Nuvio, Bingecat, Plex, Jellyfin, and anything else that can pass an IMDb, TMDB, AniList or Kitsu ID.
@@ -40,7 +52,7 @@ Seperate env file:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus:dev
+    image: ghcr.io/Tetrax-10/postersplus:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -55,7 +67,7 @@ Environment inside the compose:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/umbraprojects/postersplus:dev
+    image: ghcr.io/Tetrax-10/postersplus:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -78,7 +90,7 @@ Then open `http://your-host:8000/admin` and carry on below.
 <summary>Building from source</summary>
 
 ```bash
-git clone https://github.com/UmbraProjects/PostersPlus.git
+git clone https://github.com/Tetrax-10/PostersPlus-4k-backdrops.git
 cd PostersPlus
 cp .env.example .env   # set ADMIN_KEY
 docker compose up -d --build
