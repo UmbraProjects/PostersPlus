@@ -12985,6 +12985,8 @@ async def get_poster(
                 # un-awaited coroutine warning).
                 if hasattr(_image_coro, "close"):
                     _image_coro.close()
+                if hasattr(rating_coro, "close"):
+                    rating_coro.close()
                 _tmdb_art_url = tmdb_original_art_url(_direct_art_path)
                 if rcfg.artwork_delivery == "redirect" and _tmdb_art_url:
                     logger.info(f"Redirecting original TMDB artwork for {tmdb_id}: {_tmdb_art_url}")
