@@ -104,6 +104,16 @@ The configurator previews both shapes: the landscape button in the preview heade
 
 Landscape renders skip stream-quality fetching unless their Graphic Badges show a quality badge.
 
+### Artwork delivery
+
+`artwork_delivery=processed|original|redirect` controls how the selected poster or backdrop is returned (default: `processed`).
+
+- `processed` keeps the normal PostersPlus pipeline, including resizing, logo composition, badges and other overlays.
+- `original` returns the selected source image bytes unchanged, without resizing, cropping, overlays or image re-encoding.
+- `redirect` returns an HTTP 302 redirect to TMDB's original-size image URL when the selected artwork is hosted by TMDB. **Redirect only works for TMDB artwork.** If the selected artwork comes from another provider or is operator-uploaded, PostersPlus falls back to `original` and serves those source bytes itself.
+
+Original and Redirect bypass the rating, badge, logo-composition and text-detection rendering work. If no source artwork is available and PostersPlus must draw its fallback canvas, the normal processed pipeline is used.
+
 ### Poster resolution
 
 `resolution` controls the output width of both portrait and landscape posters. The output height is calculated automatically to preserve the aspect ratio.
@@ -195,6 +205,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `anime_movie_weights` | `amw` |
 | `anime_provider_art` | `apa` |
 | `anime_tv_weights` | `atw` |
+| `artwork_delivery` | `ad` |
 | `art_gain` | `ag` |
 | `badge_anchor_x` | `bax` |
 | `badge_anchor_y` | `bay` |
