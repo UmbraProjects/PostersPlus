@@ -12993,7 +12993,7 @@ async def get_poster(
                     return RedirectResponse(
                         url=_tmdb_art_url,
                         status_code=302,
-                        headers={"Cache-Control": "public, max-age=86400"},
+                        headers={"Cache-Control": "private, max-age=86400"},
                     )
                 if rcfg.artwork_delivery == "redirect" and not _tmdb_art_url:
                     logger.info(
