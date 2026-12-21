@@ -13009,10 +13009,7 @@ async def get_poster(
                     )
                 _direct_art_width = (rcfg.landscape_width if _is_landscape else rcfg.poster_width) if rcfg.artwork_delivery == "original_resized" else None
                 _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path, max_width=_direct_art_width)
-                _direct_art_type = (
-                    mimetypes.guess_type(urlsplit(_direct_art_path).path)[0]
-                    or "image/jpeg"
-                )
+                _direct_art_type = _artwork_media_type(_direct_art_path, _direct_art_bytes)
                 return Response(
                     content=_direct_art_bytes,
                     media_type=_direct_art_type,
@@ -14321,6 +14318,22 @@ def _poster_query_kwargs(query) -> dict:
     if errors:
         raise _RequestValidationError(errors)
     return kwargs
+
+
+def _artwork_media_type(path: str, content: bytes) -> str:
+    """Use the path extension when present, otherwise detect the image bytes.
+
+    Operator-uploaded artwork uses an opaque custom: identifier with no file
+    extension, so guessing from the URL alone can mislabel PNG/WebP bytes.
+    """
+    media_type = mimetypes.guess_type(urlsplit(path).path)[0]
+    if media_type:
+        return media_type
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            return Image.MIME.get(image.format, "application/octet-stream")
+    except Exception:
+        return "application/octet-stream"
 
 
 # HEAD too: clients that probe a poster URL before using it (AIOStreams' poster
