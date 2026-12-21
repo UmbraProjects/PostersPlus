@@ -12,6 +12,8 @@ from urllib.parse import parse_qsl
 import main
 import param_aliases
 import reports
+import tmdb
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 # Names a client substitutes, or that say which title: never shortened.
@@ -84,6 +86,37 @@ class ArtworkDeliveryTests(unittest.TestCase):
         self.assertIsNone(main.tmdb_original_art_url("https://fanart.tv/image.jpg"))
         self.assertIsNone(main.tmdb_original_art_url("custom:abc123.jpg"))
         self.assertIsNone(main.tmdb_original_art_url("//example.com/image.jpg"))
+
+    def test_original_art_resizing_preserves_ratio_never_upscales_and_separates_cache(self):
+        import io
+        from unittest.mock import patch
+
+        source = Image.new("RGB", (120, 60), (30, 80, 120))
+        encoded = io.BytesIO()
+        source.save(encoded, format="PNG")
+        original = encoded.getvalue()
+
+        async def fetch(width):
+            with patch("tmdb.get_cached_tmdb_poster", return_value=None), \
+                    patch("tmdb.set_cached_tmdb_poster") as save_cache, \
+                    patch("art_overrides.custom_art_bytes", return_value=original):
+                result = await tmdb.fetch_original_art_bytes(
+                    None, "custom:test-art", max_width=width
+                )
+                return result, save_cache.call_args.args[0]
+
+        resized_50, key_50 = asyncio.run(fetch(50))
+        resized_100, key_100 = asyncio.run(fetch(100))
+        not_upscaled, key_200 = asyncio.run(fetch(200))
+
+        with Image.open(io.BytesIO(resized_50)) as image:
+            self.assertEqual(image.size, (50, 25))
+        with Image.open(io.BytesIO(resized_100)) as image:
+            self.assertEqual(image.size, (100, 50))
+        with Image.open(io.BytesIO(not_upscaled)) as image:
+            self.assertEqual(image.size, (120, 60))
+
+        self.assertEqual(len({key_50, key_100, key_200}), 3)
 
 
 class ReadingTests(unittest.TestCase):
