@@ -1128,19 +1128,27 @@ def tmdb_original_art_url(path: str | None) -> str | None:
 
 
 async def fetch_original_art_bytes(client: httpx.AsyncClient, path: str) -> bytes:
-    """Fetch selected artwork without resizing, cropping, encoding or caching."""
+    """Fetch and cache the source bytes without resizing, cropping or encoding."""
+    cache_key = "original_" + hashlib.sha256(path.encode()).hexdigest()
+    cached = await asyncio.to_thread(get_cached_tmdb_poster, cache_key)
+    if cached is not None:
+        return cached
+
     if path.startswith("custom:"):
         from art_overrides import custom_art_bytes
         content = await asyncio.to_thread(custom_art_bytes, path)
         if content is None:
             raise FileNotFoundError(f"custom art {path} is missing")
-        return content
-    if is_absolute_art(path):
-        return await _get_art(client, path, follow_redirects=True)
-    url = tmdb_original_art_url(path)
-    if url is None:
-        raise ValueError(f"Unsupported artwork path: {path}")
-    return await _get_art(client, url)
+    elif is_absolute_art(path):
+        content = await _get_art(client, path, follow_redirects=True)
+    else:
+        url = tmdb_original_art_url(path)
+        if url is None:
+            raise ValueError(f"Unsupported artwork path: {path}")
+        content = await _get_art(client, url)
+
+    await asyncio.to_thread(set_cached_tmdb_poster, cache_key, content)
+    return content
 
 
 async def fetch_poster_image(
