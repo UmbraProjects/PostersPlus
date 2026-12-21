@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from functools import lru_cache, partial
 from html import escape as _html_escape
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -12974,12 +12974,10 @@ async def get_poster(
                     _ls_path if _ls_path is not None
                     else poster_path if rcfg.landscape_poster_crop else None
                 )
-                _direct_art_is_backdrop = _ls_path is not None
             else:
                 _direct_art_path = (
                     backdrop_path if _use_backdrop and backdrop_path else poster_path
                 )
-                _direct_art_is_backdrop = bool(_use_backdrop and backdrop_path)
 
             if _direct_art_path:
                 # _image_coro was prepared for the processed path but must not
