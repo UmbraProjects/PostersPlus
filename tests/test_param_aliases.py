@@ -65,7 +65,7 @@ class TableTests(unittest.TestCase):
 class ArtworkDeliveryTests(unittest.TestCase):
     def test_delivery_mode_defaults_and_validation(self):
         self.assertEqual(main.build_request_config({}).artwork_delivery, "processed")
-        for mode in ("processed", "original", "redirect"):
+        for mode in ("processed", "original", "original_resized", "redirect"):
             with self.subTest(mode=mode):
                 self.assertEqual(
                     main.build_request_config({"artwork_delivery": mode}).artwork_delivery,
