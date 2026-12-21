@@ -1107,7 +1107,7 @@ async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
     every caller resizes to its canvas anyway.  All of them blank raises
     BlankArtError, so nothing blank is ever cached."""
     urls = [url]
-    m = re.match(r"(https://image\\.tmdb\\.org/t/p/)([a-z0-9]+)(/.+)\\Z", url)
+    m = re.match(r"(https://image\.tmdb\\.org/t/p/)([a-z0-9]+)(/.+)\Z", url)
     if m:
         urls += [f"{m.group(1)}{size}{m.group(3)}"
                  for size in ("original", "w780", "w500") if size != m.group(2)][:2]
