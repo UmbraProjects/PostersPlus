@@ -87,6 +87,23 @@ class ArtworkDeliveryTests(unittest.TestCase):
         self.assertIsNone(main.tmdb_original_art_url("custom:abc123.jpg"))
         self.assertIsNone(main.tmdb_original_art_url("//example.com/image.jpg"))
 
+    def test_custom_artwork_media_type_is_detected_from_image_bytes(self):
+        import io
+
+        image = Image.new("RGB", (12, 8), (10, 20, 30))
+        encoded = io.BytesIO()
+        image.save(encoded, format="PNG")
+
+        self.assertEqual(
+            main._artwork_media_type("custom:uploaded-art", encoded.getvalue()),
+            "image/png",
+        )
+        # A real extension remains authoritative for remote image URLs.
+        self.assertEqual(
+            main._artwork_media_type("https://cdn.example/image.webp", encoded.getvalue()),
+            "image/webp",
+        )
+
     def test_original_art_resizing_preserves_ratio_never_upscales_and_separates_cache(self):
         import io
         from unittest.mock import patch
