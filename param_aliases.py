@@ -84,6 +84,7 @@ ALIASES: dict[str, str] = {
     "label_font": "lf",
     "label_language": "lla",
     "landscape_art": "_art",
+    "landscape_width": "_w",
     "landscape_art_source_anime": "_asa",
     "landscape_art_source_movie": "_asm",
     "landscape_art_source_tv": "_ast",
