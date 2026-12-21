@@ -13008,7 +13008,7 @@ async def get_poster(
                 return Response(
                     content=_direct_art_bytes,
                     media_type=_direct_art_type,
-                    headers={"Cache-Control": "public, max-age=86400"},
+                    headers={"Cache-Control": "private, max-age=86400"},
                 )
 
         # Start eligible foreground OCR as soon as the image arrives. Higher-vote
