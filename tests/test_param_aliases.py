@@ -78,6 +78,23 @@ class ArtworkDeliveryTests(unittest.TestCase):
             "processed",
         )
 
+    def test_resolution_is_shape_specific_and_clamped_to_server_limits(self):
+        from unittest.mock import patch
+
+        with patch.object(main._cfg, "MAX_POSTER_RESOLUTION", 780):
+            portrait = main.build_request_config({
+                "shape": "portrait",
+                "resolution": "2000",
+            })
+        self.assertEqual(portrait.poster_width, 780)
+
+        with patch.object(main._cfg, "MAX_LANDSCAPE_RESOLUTION", 1920):
+            landscape = main.build_request_config({
+                "shape": "landscape",
+                "resolution": "3840",
+            })
+        self.assertEqual(landscape.landscape_width, 1920)
+
     def test_only_tmdb_paths_can_be_redirected(self):
         self.assertEqual(
             main.tmdb_original_art_url("/abc123.jpg"),
