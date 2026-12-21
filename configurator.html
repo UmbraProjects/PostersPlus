@@ -5279,7 +5279,9 @@ function updateResolutionAvailability() {
   const selected = allowed.includes(Number(previous)) ? Number(previous)
     : (allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed));
   sel.value = String(selected);
-  field.hidden = allowed.length <= 1;
+  // Keep the selector visible in both preview shapes, even when the
+  // instance permits only its default 500px poster width.
+  field.hidden = false;
   document.getElementById('resolution-label')?.setAttribute('data-tip',
     `${landscape ? 'Landscape' : 'Portrait'} output width. Larger artwork takes longer to render and download. `
     + (serverCaps.preview_at_resolution ? 'The preview renders at this size.'
