@@ -106,13 +106,14 @@ Landscape renders skip stream-quality fetching unless their Graphic Badges show 
 
 ### Artwork delivery
 
-`artwork_delivery=processed|original|redirect` controls how the selected poster or backdrop is returned (default: `processed`).
+`artwork_delivery=processed|original|original_resized|redirect` controls how the selected poster or backdrop is returned (default: `processed`).
 
 - `processed` keeps the normal PostersPlus pipeline, including resizing, logo composition, badges and other overlays.
 - `original` returns the selected source image bytes unchanged, without resizing, cropping, overlays or image re-encoding.
+- `original_resized` returns the selected source artwork without overlays or cropping, downscaled when necessary to the width selected by `resolution` (or the shape default). It preserves the source aspect ratio and never upscales.
 - `redirect` returns an HTTP 302 redirect to TMDB's original-size image URL when the selected artwork is hosted by TMDB. **Redirect only works for TMDB artwork.** If the selected artwork comes from another provider or is operator-uploaded, PostersPlus falls back to `original` and serves those source bytes itself.
 
-Original and Redirect bypass the rating, badge, logo-composition and text-detection rendering work. If no source artwork is available and PostersPlus must draw its fallback canvas, the normal processed pipeline is used.
+All direct-delivery modes bypass the rating, badge, logo-composition and text-detection rendering work. Redirect always uses TMDB original-size artwork; `resolution` does not affect a redirect. If no source artwork is available and PostersPlus must draw its fallback canvas, the normal processed pipeline is used.
 
 ### Poster resolution
 
@@ -155,6 +156,8 @@ The server enforces two independent limits:
 - **Maximum landscape resolution** controls the maximum width of landscape posters.
 
 These limits are configured separately in Admin Settings. A requested resolution above the applicable limit is clamped to that limit.
+
+The configurator’s Resolution picker is in the Artwork section. Its options switch with the preview shape and are limited by the corresponding server cap. Selecting a non-default width automatically adds `resolution=WIDTH` to generated URLs for either shape.
 
 If `resolution` is omitted, portrait posters use the default 500px width, while landscape posters use the configured default landscape width.
 
