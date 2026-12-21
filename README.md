@@ -1,15 +1,3 @@
-## This fork adds support for 4k landscape images, so it can be used as backdrops+ 😉
-
-Go to **Admin Settings** and set **Maximum landscape resolution** to your preferred value. Make sure to add the selected resolution to your configuration URL as well. For example, append `&resolution=3840` to the end of the URL.
-
-I use this config for 4k backdrop
-
-```
-https://postersplus.example.com/poster?tmdb_id={tmdb_id?}&imdb_id={imdb_id?}&stremio_id={id}&type={type}&shape={shape}&pc=stremio_tv_nuvio&tg=medium&_bgr=off&_vpct=0&_vpcb=0&_hg=1&_hy=1&_hr=1&_tx=1&_sm=hidden&bp=bottom_left&_bs=0.60&_is=0.60&_ip=bottom_left&trs=direct&mw=lb:0&tw=tk:0&lp=english,original,text&fbs=photoreal&rsd=0&ard=0&slr=1.20&shr=0.135&bdm=7&bms=5&resolution=3840
-```
-
-`&resolution=1920` is good for mid range servers.
-
 # PostersPlus
 
 A self-hosted poster service that puts ratings, award sashes, quality badges and title logos onto movie and TV artwork. It works with AIOMetadata, Nuvio, Bingecat, Plex, Jellyfin, and anything else that can pass an IMDb, TMDB, AniList or Kitsu ID.
@@ -53,7 +41,7 @@ Seperate env file:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/tetrax-10/postersplus-4k-backdrops:dev
+    image: ghcr.io/umbraprojects/postersplus:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -68,7 +56,7 @@ Environment inside the compose:
 ```yaml
 services:
   postersplus:
-    image: ghcr.io/tetrax-10/postersplus-4k-backdrops:dev
+    image: ghcr.io/umbraprojects/postersplus:dev
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -91,7 +79,7 @@ Then open `http://your-host:8000/admin` and carry on below.
 <summary>Building from source</summary>
 
 ```bash
-git clone https://github.com/Tetrax-10/PostersPlus-4k-backdrops.git
+git clone https://github.com/UmbraProjects/PostersPlus.git
 cd PostersPlus
 cp .env.example .env   # set ADMIN_KEY
 docker compose up -d --build
@@ -140,11 +128,11 @@ The configurator's **Artwork delivery** setting controls what the poster endpoin
 - **Processed** (default) uses the normal PostersPlus pipeline, including logos, ratings, badges and other overlays.
 - **Original** serves the selected source image bytes without resizing, cropping or overlays.
 - **Original Resized** serves the selected source artwork without overlays or cropping, downscaled only when it is wider than the requested resolution. Its aspect ratio is preserved and it is never upscaled.
-- **Redirect to TMDB** sends a browser/client directly to TMDB's original artwork URL when the selected image is hosted by TMDB. For Fanart, TVDB, anime-provider or operator-uploaded artwork, it falls back to serving the original bytes from PostersPlus.
+- **Redirect to TMDB** sends clients directly to TMDB's original artwork URL when the selected image is hosted by TMDB. For Fanart, TVDB, anime-provider or operator-uploaded artwork, it falls back to serving the original bytes from PostersPlus.
 
-The **Resolution** selector is separate from the server's maximum-resolution limits. It chooses the requested output width for the current preview shape; the server clamps requests to **Maximum poster resolution** or **Maximum landscape resolution**. A landscape URL uses `shape=landscape` (or the client's `{shape}` placeholder) with `resolution=3840` for a 4K-wide output. The setting does not guarantee that the source image itself is 4K.
+The **Resolution** selector chooses the requested output width for the current preview shape. The server clamps requests to **Maximum poster resolution** or **Maximum landscape resolution**. A landscape URL uses `shape=landscape` (or the client's `{shape}` placeholder) with `resolution=3840` for a 4K-wide output. This does not guarantee that the source image itself is 4K.
 
-For example, to request 4K landscape artwork, set the instance's **Maximum landscape resolution** to at least `3840`, then select `3840` in the configurator's Landscape preview. The configurator includes the resolution in the generated URL automatically. For hand-edited URLs, add `&resolution=3840`. The resolution selector and server limit are independent: raising the server maximum does not automatically make every request 4K.
+To request 4K landscape artwork, set the instance's **Maximum landscape resolution** to at least `3840`, then select `3840` in the configurator's Landscape preview. The configurator includes the resolution in the generated URL automatically. For hand-edited URLs, add `&resolution=3840`. Raising the server maximum does not automatically make every request 4K.
 
 See [URL_REFERENCE.md](URL_REFERENCE.md#artwork-delivery) for the exact URL behavior and resolution tables, and [CONFIGURATION.md](CONFIGURATION.md#settings-reference) for the server-side limits.
 
