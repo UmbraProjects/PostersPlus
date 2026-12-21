@@ -5248,6 +5248,7 @@ function openFallbackGallery() {
 
 // Resolution choices follow the active preview shape and its independent
 // server-side cap. The same selection is serialized as resolution= for either.
+let _lastResolutionShape = null;
 function updateResolutionAvailability() {
   const field = document.getElementById('resolution-field');
   const sel = document.getElementById('cfg-resolution');
@@ -5257,18 +5258,26 @@ function updateResolutionAvailability() {
                            : [500, 780, 1000, 1500, 2000];
   const max = Number(landscape ? serverCaps.max_landscape_resolution
                                : serverCaps.max_poster_resolution) || 500;
+  const defaultWidth = landscape ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
   const allowed = widths.filter(width => width <= max);
-  const previous = sel.value || '500';
+  let previous = sel.value || String(defaultWidth);
+  const shape = landscape ? 'landscape' : 'portrait';
+  if (_lastResolutionShape && _lastResolutionShape !== shape) {
+    const oldDefault = _lastResolutionShape === 'landscape'
+      ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
+    if (Number(previous) === oldDefault) previous = String(defaultWidth);
+  }
+  _lastResolutionShape = shape;
   sel.replaceChildren(...allowed.map(width => {
     const opt = document.createElement('option');
     opt.value = String(width);
     opt.textContent = landscape
-      ? `${width} × ${Math.round(width * 9 / 16)}${width === 500 ? ' (default)' : ''}`
-      : `${width} × ${Math.round(width * 3 / 2)}${width === 500 ? ' (default)' : ''}`;
+      ? `${width} × ${Math.round(width * 9 / 16)}${width === defaultWidth ? ' (default)' : ''}`
+      : `${width} × ${Math.round(width * 3 / 2)}${width === defaultWidth ? ' (default)' : ''}`;
     return opt;
   }));
   const selected = allowed.includes(Number(previous)) ? Number(previous)
-    : allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed);
+    : (allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed));
   sel.value = String(selected);
   field.hidden = allowed.length <= 1;
   document.getElementById('resolution-label')?.setAttribute('data-tip',
@@ -7863,7 +7872,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
   // Portrait only (the server ignores it for landscape), and left out at the
   // default so existing URLs and cache keys are unchanged.
   const _res = vEl('cfg-resolution');
-  if (_res && _res !== '500' && (emitAll || landscape)) params.set('resolution', _res);
+  const _defaultResolution = landscape ? String(serverCaps.default_landscape_width || 1280) : '500';
+  if (_res && _res !== _defaultResolution && (emitAll || landscape)) params.set('resolution', _res);
   params.set('fallback_to_imdb', c('tog-fallback-imdb') ? 'true' : 'false');
   params.set('imdb_rating_source', vEl('cfg-imdb-rating-source') || 'mdblist');
   params.set('tmdb_rating_source', vEl('cfg-tmdb-rating-source') || 'mdblist');
