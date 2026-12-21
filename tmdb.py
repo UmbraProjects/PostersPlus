@@ -1107,7 +1107,7 @@ async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
     every caller resizes to its canvas anyway.  All of them blank raises
     BlankArtError, so nothing blank is ever cached."""
     urls = [url]
-    m = re.match(r"(https://image\.tmdb\.org/t/p/)([a-z0-9]+)(/.+)\Z", url)
+    m = re.match(r"(https://image\\.tmdb\\.org/t/p/)([a-z0-9]+)(/.+)\\Z", url)
     if m:
         urls += [f"{m.group(1)}{size}{m.group(3)}"
                  for size in ("original", "w780", "w500") if size != m.group(2)][:2]
@@ -1118,6 +1118,29 @@ async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
             return resp.content
         logger.warning(f"Blank image from {candidate}")
     raise BlankArtError(url)
+
+
+def tmdb_original_art_url(path: str | None) -> str | None:
+    """Return TMDB's original-size image URL for a TMDB image path only."""
+    if not path or not path.startswith("/") or path.startswith("//"):
+        return None
+    return f"https://image.tmdb.org/t/p/original{path}"
+
+
+async def fetch_original_art_bytes(client: httpx.AsyncClient, path: str) -> bytes:
+    """Fetch selected artwork without resizing, cropping, encoding or caching."""
+    if path.startswith("custom:"):
+        from art_overrides import custom_art_bytes
+        content = await asyncio.to_thread(custom_art_bytes, path)
+        if content is None:
+            raise FileNotFoundError(f"custom art {path} is missing")
+        return content
+    if is_absolute_art(path):
+        return await _get_art(client, path, follow_redirects=True)
+    url = tmdb_original_art_url(path)
+    if url is None:
+        raise ValueError(f"Unsupported artwork path: {path}")
+    return await _get_art(client, url)
 
 
 async def fetch_poster_image(
