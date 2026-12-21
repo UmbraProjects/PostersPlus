@@ -2623,18 +2623,6 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                 <option value="stremio_desktop_web">Nuvio Desktop, Nuvio HTPC, Stremio Desktop</option>
               </select>
             </div>
-            <!-- Shown only when the server's MAX_POSTER_RESOLUTION allows more
-                 than the default canvas (serverCaps.max_poster_resolution). -->
-            <div class="field portrait-only" id="resolution-field" hidden>
-              <label class="field-label" id="resolution-label" data-tip="Portrait poster size. Larger posters look sharper on big screens but take longer to render and download. Landscape is unaffected.">Poster Resolution</label>
-              <select id="cfg-resolution" onchange="build(); if (serverCaps.preview_at_resolution) queuePreviewReload()">
-                <option value="500" selected>500 × 750 (default)</option>
-                <option value="780">780 × 1170</option>
-                <option value="1000">1000 × 1500</option>
-                <option value="1500">1500 × 2250</option>
-                <option value="2000">2000 × 3000</option>
-              </select>
-            </div>
             <div class="field-row">
             <div class="field">
               <label class="field-label" data-tip="★ marks languages whose poster text is fully translated, not just the logo.">Native Language</label>
@@ -3410,6 +3398,19 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
         <div class="section" data-tab="logo">
           <div class="section-body">
             <span class="group-title">Artwork</span>
+            <div class="field">
+              <label class="field-label" data-tip="Processed keeps the normal PostersPlus pipeline. Original returns the source image unchanged. Original Resized keeps the source artwork but scales it down to the selected resolution. Redirect sends TMDB artwork directly to the client; other sources fall back to Original.">Artwork Delivery</label>
+              <select id="cfg-artwork-delivery" onchange="build(); queuePreviewReload()">
+                <option value="processed" selected>Processed</option>
+                <option value="original">Original</option>
+                <option value="original_resized">Original Resized</option>
+                <option value="redirect">Redirect to TMDB</option>
+              </select>
+            </div>
+            <div class="field" id="resolution-field" hidden>
+              <label class="field-label" id="resolution-label" data-tip="Select the output width for the current preview shape.">Resolution</label>
+              <select id="cfg-resolution" onchange="build(); if (serverCaps.preview_at_resolution) queuePreviewReload()"></select>
+            </div>
             <!-- Landscape's art choice; the rest of this group is portrait's. -->
             <div class="landscape-only">
               <div class="field">
@@ -5245,31 +5246,47 @@ function openFallbackGallery() {
   window.open(url, '_blank', 'noopener');
 }
 
-// The resolution picker exists only where the operator has raised
-// MAX_POSTER_RESOLUTION; sizes above the limit are hidden, and a restored or
-// imported value above it is brought down to the largest allowed, which is
-// what the server would serve anyway.
+// Resolution choices follow the active preview shape and its independent
+// server-side cap. The same selection is serialized as resolution= for either.
+let _lastResolutionShape = null;
 function updateResolutionAvailability() {
   const field = document.getElementById('resolution-field');
-  const sel   = document.getElementById('cfg-resolution');
-  if (!field || !sel) return;
-  // A restore runs before /server-caps answers; clamping to the 500 fallback
-  // then would throw away the saved size.  fetchServerCaps calls this again.
-  if (!serverCapsLoaded) return;
-  const max = Number(serverCaps.max_poster_resolution) || 500;
-  field.hidden = max <= 500;
+  const sel = document.getElementById('cfg-resolution');
+  if (!field || !sel || !serverCapsLoaded) return;
+  const landscape = c('tog-landscape');
+  const widths = landscape ? [500, 780, 1280, 1500, 1920, 2560, 3000, 3840]
+                           : [500, 780, 1000, 1500, 2000];
+  const max = Number(landscape ? serverCaps.max_landscape_resolution
+                               : serverCaps.max_poster_resolution) || 500;
+  const defaultWidth = landscape ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
+  const allowed = widths.filter(width => width <= max);
+  let previous = sel.value || String(defaultWidth);
+  const shape = landscape ? 'landscape' : 'portrait';
+  if (_lastResolutionShape && _lastResolutionShape !== shape) {
+    const oldDefault = _lastResolutionShape === 'landscape'
+      ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
+    if (Number(previous) === oldDefault) previous = String(defaultWidth);
+  }
+  _lastResolutionShape = shape;
+  sel.replaceChildren(...allowed.map(width => {
+    const opt = document.createElement('option');
+    opt.value = String(width);
+    opt.textContent = landscape
+      ? `${width} × ${Math.round(width * 9 / 16)}${width === defaultWidth ? ' (default)' : ''}`
+      : `${width} × ${Math.round(width * 3 / 2)}${width === defaultWidth ? ' (default)' : ''}`;
+    return opt;
+  }));
+  const selected = allowed.includes(Number(previous)) ? Number(previous)
+    : (allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed));
+  sel.value = String(selected);
+  // Keep the selector visible in both preview shapes, even when the
+  // instance permits only its default 500px poster width.
+  field.hidden = false;
   document.getElementById('resolution-label')?.setAttribute('data-tip',
-    'Portrait poster size. Larger posters look sharper on big screens but take longer to render '
-    + 'and download. Landscape is unaffected. '
+    `${landscape ? 'Landscape' : 'Portrait'} output width. Larger artwork takes longer to render and download. `
     + (serverCaps.preview_at_resolution ? 'The preview renders at this size.'
                                         : 'The preview always renders at 500 wide.'));
-  let best = '500';
-  for (const opt of sel.options) {
-    const allowed = Number(opt.value) <= max;
-    opt.hidden = opt.disabled = !allowed;
-    if (allowed && Number(opt.value) <= Number(sel.value)) best = opt.value;
-  }
-  if (sel.value !== best) { sel.value = best; build(); }
+  if (String(selected) !== previous) build();
 }
 
 // The operator's own label fonts (dashboard Fonts) at the foot of the Font
@@ -7857,7 +7874,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
   // Portrait only (the server ignores it for landscape), and left out at the
   // default so existing URLs and cache keys are unchanged.
   const _res = vEl('cfg-resolution');
-  if (_res && _res !== '500' && emitAll) params.set('resolution', _res);
+  const _defaultResolution = landscape ? String(serverCaps.default_landscape_width || 1280) : '500';
+  if (_res && _res !== _defaultResolution && (emitAll || landscape)) params.set('resolution', _res);
   params.set('fallback_to_imdb', c('tog-fallback-imdb') ? 'true' : 'false');
   params.set('imdb_rating_source', vEl('cfg-imdb-rating-source') || 'mdblist');
   params.set('tmdb_rating_source', vEl('cfg-tmdb-rating-source') || 'mdblist');
@@ -7963,6 +7981,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
   }
   params.set('logo_language',         logoLanguage);
   params.set('logo_priority',         vEl('cfg-logo-priority') || 'native_original');
+  const _artworkDelivery = vEl('cfg-artwork-delivery') || 'processed';
+  if (_artworkDelivery !== 'processed') params.set('artwork_delivery', _artworkDelivery);
   {
     // Only emit the secondary language when the priority lists Custom, so
     // unrelated URLs stay clean and cache keys don't needlessly diverge.
@@ -10077,6 +10097,7 @@ function updateShapeFields() {
   updateOriginalArt();   // Textless is per shape and the stash writes it silently
   updateLandscapeLogoFields();
   updateBadgeModeHint();   // the mode and groups are per shape, written silently
+  updateResolutionAvailability();
   updateGradientFields();
 }
 
@@ -11106,7 +11127,7 @@ const _LANDSCAPE_ONLY_CONTROLS = ['cfg-landscape-art', ...LANDSCAPE_SOURCE_IDS, 
 // keys — settingsOnly leaves them alone in any case).
 const _BOTH_SHAPES_CONTROLS = new Set([
   ..._SHAPE_SHARED, ..._LANDSCAPE_ONLY_CONTROLS, 'tog-landscape',
-  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority',
+  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority', 'cfg-artwork-delivery',
   'tog-fallback-imdb', 'cfg-imdb-rating-source', 'cfg-tmdb-rating-source',
   'tog-release-cinema-only', 'tog-release-dates', 'tog-airing-dates', 'tog-anime-weights',
   'tog-hide-unreleased-rating', 'cfg-label-font', 'cfg-original-labels',
@@ -11474,6 +11495,9 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
   }
   if (p.has('logo_language_secondary')) _setEl('cfg-language-secondary', p.get('logo_language_secondary'));
   buildLogoPriorityList();
+  _setEl('cfg-artwork-delivery',
+         ['original', 'original_resized', 'redirect'].includes((p.get('artwork_delivery') || '').toLowerCase())
+           ? p.get('artwork_delivery').toLowerCase() : 'processed');
   if (p.has('fallback_bg_style')) _setEl('cfg-fallback-bg-style', p.get('fallback_bg_style'));
   if (p.has('top_gradient')) {
     // Accept legacy boolean values from pre-v1.0.4 URLs
@@ -11520,7 +11544,7 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
   if (p.has('resolution') || !(preserveClientInsets || share)) {
     const r = (p.get('resolution') || '').trim().toLowerCase();
     const w = { high: '780', hd: '780' }[r] || r;
-    _setEl('cfg-resolution', ['780', '1000', '1500', '2000'].includes(w) ? w : '500');
+    _setEl('cfg-resolution', /^\d+$/.test(w) ? w : '500');
   }
   // shape is seeded from the server defaults above, so an ordinary URL without
   // it lands on portrait.  A preset carries no shape and is not a reason to

@@ -7,6 +7,7 @@ import hmac
 import io
 import json
 import logging
+import mimetypes
 import fcntl
 import os
 import random
@@ -30,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from functools import lru_cache, partial
 from html import escape as _html_escape
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -1071,7 +1072,7 @@ from ratings import (
     _score_color_alt,
     _score_color_metal,
 )
-from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art
+from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, fetch_original_art_bytes, tmdb_original_art_url, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art, landscape_canvas, set_landscape_canvas
 # How long a poster rendered while its trending list was unreadable is kept:
 # the same as that list's retry cooldown.
 from tmdb import _TRENDING_SOURCE_RETRY_SECS as _TRENDING_UNREAD_TTL
@@ -1082,6 +1083,19 @@ import anime
 import art_overrides
 import award_lists
 from mdblist_batch import RatingBatcher
+
+# Supported landscape canvas widths (16:9).
+# Includes portrait-supported sizes plus larger landscape sizes.
+LANDSCAPE_WIDTHS = tuple(sorted({
+    500,
+    780,
+    1280,
+    1500,
+    1920,
+    2560,
+    3000,
+    3840,
+}))
 
 # Live renders that miss the rating cache within the batch window of each
 # other, on the same route, type and key, share one bulk request
@@ -2334,6 +2348,9 @@ class RequestConfig:
     # custom, original, english, neutral and text.  See tmdb.LOGO_PRIORITY_SOURCES
     # for what each means and tmdb.parse_logo_priority for the canonical form.
     logo_priority: str = "native_original"
+    # How selected artwork is delivered: processed, original, original_resized
+    # (source artwork downscaled to the requested width), or redirect.
+    artwork_delivery: str = "processed"
     # Fallback-poster style for titles with no art: "minimal" (procedural textured
     # backdrop) or "photoreal" (hand-made photographic art that blends with real
     # posters).  Missing photoreal art degrades to the minimal set.
@@ -2450,12 +2467,18 @@ class RequestConfig:
     # "portrait" (default, unchanged) | "landscape".  Landscape is a separate
     # renderer, not a variant of the portrait layout — see landscape.py.
     shape: str = "portrait"
-    # Portrait canvas width, 2:3: 500 (the default), 780 (TMDB's w780 art), or
-    # 1000 / 1500 / 2000 (the original art, shrunk to fit) — tmdb.POSTER_WIDTHS.
-    # "resolution" in the URL.  Landscape ignores it.
+    # Portrait canvas width, 2:3.
+    # "resolution" in the URL.
+    poster_width: int = 500
+    # Landscape canvas width, 16:9. Defaults to config.LANDSCAPE_WIDTH.
+    # Uses the same "resolution" URL parameter as portrait.
     # Fixed-pixel settings (badge height/gap, glow blur) are given at 500 and
     # scaled to the canvas at render time — see _scale_render_cfg.
     poster_width: int = 500
+    landscape_width: int = max(
+        w for w in LANDSCAPE_WIDTHS
+        if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
+    )
     # Which art the landscape renderer draws on:
     #   "textless" — the language-neutral backdrop, with our logo composited
     #   "original" — the highest-voted language-tagged backdrop (title treatment
@@ -3165,7 +3188,7 @@ _LANDSCAPE_BADGE_TUNING: dict[str, tuple[float, float]] = {
     "landscape_badge_y":             (-0.07, 0.30),
 }
 
-_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
+_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": _cfg.LANDSCAPE_WIDTH, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
                               "trending_list": "",
                               "rating_badge_style": "color",
                               "cinema_greyscale_without_sash": False, "trending_style": "sash",
@@ -3408,15 +3431,29 @@ def build_request_config(params: dict) -> RequestConfig:
 
     cfg.shape = _normalise_shape(params.get("shape"))
     _res = (params.get("resolution") or "").strip().lower()
+
     # Length-capped before int(): past 4300 digits int() raises (CPython's
     # conversion limit), which was an unhandled 500.
     _res_width = {"high": 780, "hd": 780}.get(_res) or (
-        int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None)
-    if _res_width in POSTER_WIDTHS and cfg.shape != "landscape":
-        # Capped by the operator (MAX_POSTER_RESOLUTION): above it, the largest
-        # allowed size, so a client asking for 2000 still gets a poster.
-        _res_cap = max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH)
-        cfg.poster_width = max(w for w in POSTER_WIDTHS if w <= min(_res_width, _res_cap))
+        int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None
+    )
+
+    if cfg.shape == "landscape":
+        if _res_width in LANDSCAPE_WIDTHS:
+            _res_cap = _cfg.MAX_LANDSCAPE_RESOLUTION
+
+            cfg.landscape_width = max(
+                w for w in LANDSCAPE_WIDTHS
+                if w <= min(_res_width, _res_cap)
+            )
+    else:
+        if _res_width in POSTER_WIDTHS:
+            _res_cap = max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH)
+
+            cfg.poster_width = max(
+                w for w in POSTER_WIDTHS
+                if w <= min(_res_width, _res_cap)
+            )
     _ls_art = (params.get("landscape_art") or "").strip().lower()
     if _ls_art in ("textless", "original"):
         cfg.landscape_art = _ls_art
@@ -3702,6 +3739,9 @@ def build_request_config(params: dict) -> RequestConfig:
     elif "logo_native_fallback" in params:
         # Legacy param (boolean): true → native_original, false → native_text.
         cfg.logo_priority = "native_original" if _b("logo_native_fallback", True) else "native_text"
+    _ad = (params.get("artwork_delivery") or "processed").strip().lower()
+    if _ad in ("processed", "original", "original_resized", "redirect"):
+        cfg.artwork_delivery = _ad
     _fbs = (params.get("fallback_bg_style") or "").strip().lower()
     if _fbs in ("minimal", "photoreal"):
         cfg.fallback_bg_style = _fbs
@@ -4986,11 +5026,11 @@ _GENRE_LABEL_OVERRIDES: dict[str, str] = {
 
 
 def _make_landscape_canvas(genre_ids: list[int] | None = None) -> Image.Image:
-    """The no-art canvas at 16:9.  Same genre tint and gradient as the portrait
-    one — only the canvas it is painted on differs."""
-    return _make_fallback_canvas(genre_ids,
-                                 size=(_cfg.LANDSCAPE_WIDTH, _cfg.LANDSCAPE_HEIGHT))
-
+    """The no-art canvas at 16:9 using the current request's dimensions."""
+    return _make_fallback_canvas(
+        genre_ids,
+        size=landscape_canvas()
+    )
 
 def _make_fallback_canvas(genre_ids: list[int] | None = None,
                           size: tuple[int, int] | None = None) -> Image.Image:
@@ -9063,6 +9103,14 @@ async def server_caps(request: Request, access_key: str = ""):
         # Largest resolution= the configurator may offer (MAX_POSTER_RESOLUTION);
         # at the default canvas width it hides the control altogether.
         "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
+        # The parser clamps requested landscape widths to this exact cap;
+        # unlike the default canvas, the configurator must not offer widths
+        # that the request parser will silently reduce.
+        "max_landscape_resolution": _cfg.MAX_LANDSCAPE_RESOLUTION,
+        "default_landscape_width": max(
+            w for w in LANDSCAPE_WIDTHS
+            if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
+        ),
         "preview_at_resolution": bool(_cfg.PREVIEW_AT_RESOLUTION),
         "fanart_posters":        bool(_cfg.FANART_POSTERS and _cfg.FANART_API_KEY),
         "tvdb_posters":          tvdb.poster_source_enabled(),
@@ -11383,6 +11431,8 @@ async def get_poster(
         # Every art fetch below reads it: the right TMDB size, its own cache
         # key, fitted to this canvas.  Scoped to this request's task.
         set_poster_canvas(rcfg.poster_width)
+    if rcfg.shape == "landscape":
+        set_landscape_canvas(rcfg.landscape_width)
 
     # Anime is essentially always Japanese, so the foreign-language slot says
     # nothing here — but ranked highly (a reasonable choice for live-action,
@@ -12920,6 +12970,52 @@ async def get_poster(
                 else:
                     _image_coro = fetch_poster_image(client, tmdb_id, type, poster_path)
 
+        # Delivery overrides the normal compositor. Resolve the exact artwork
+        # chosen above (including operator overrides and provider fallbacks),
+        # then return its source bytes before OCR, ratings, badges or rendering
+        # are started. A title with no real artwork keeps the normal fallback
+        # canvas and therefore follows the processed pipeline.
+        if rcfg.artwork_delivery != "processed":
+            if _is_landscape:
+                _direct_art_path = (
+                    _ls_path if _ls_path is not None
+                    else poster_path if rcfg.landscape_poster_crop else None
+                )
+            else:
+                _direct_art_path = (
+                    backdrop_path if _use_backdrop and backdrop_path else poster_path
+                )
+
+            if _direct_art_path:
+                # _image_coro was prepared for the processed path but must not
+                # run in Original/Redirect mode (and must not leak an
+                # un-awaited coroutine warning).
+                if hasattr(_image_coro, "close"):
+                    _image_coro.close()
+                if hasattr(rating_coro, "close"):
+                    rating_coro.close()
+                _tmdb_art_url = tmdb_original_art_url(_direct_art_path)
+                if rcfg.artwork_delivery == "redirect" and _tmdb_art_url:
+                    logger.info(f"Redirecting original TMDB artwork for {tmdb_id}: {_tmdb_art_url}")
+                    return RedirectResponse(
+                        url=_tmdb_art_url,
+                        status_code=302,
+                        headers={"Cache-Control": "private, max-age=86400"},
+                    )
+                if rcfg.artwork_delivery == "redirect" and not _tmdb_art_url:
+                    logger.info(
+                        f"Redirect requested for non-TMDB artwork on {tmdb_id}; "
+                        "falling back to original bytes"
+                    )
+                _direct_art_width = (rcfg.landscape_width if _is_landscape else rcfg.poster_width) if rcfg.artwork_delivery == "original_resized" else None
+                _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path, max_width=_direct_art_width)
+                _direct_art_type = _artwork_media_type(_direct_art_path, _direct_art_bytes)
+                return Response(
+                    content=_direct_art_bytes,
+                    media_type=_direct_art_type,
+                    headers={"Cache-Control": "private, max-age=86400"},
+                )
+
         # Start eligible foreground OCR as soon as the image arrives. Higher-vote
         # assets are recorded as deferred work instead: the request keeps waiting
         # for logo/rating/info, but never waits for their textless scan.
@@ -14222,6 +14318,22 @@ def _poster_query_kwargs(query) -> dict:
     if errors:
         raise _RequestValidationError(errors)
     return kwargs
+
+
+def _artwork_media_type(path: str, content: bytes) -> str:
+    """Use the path extension when present, otherwise detect the image bytes.
+
+    Operator-uploaded artwork uses an opaque custom: identifier with no file
+    extension, so guessing from the URL alone can mislabel PNG/WebP bytes.
+    """
+    media_type = mimetypes.guess_type(urlsplit(path).path)[0]
+    if media_type:
+        return media_type
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            return Image.MIME.get(image.format, "application/octet-stream")
+    except Exception:
+        return "application/octet-stream"
 
 
 # HEAD too: clients that probe a poster URL before using it (AIOStreams' poster

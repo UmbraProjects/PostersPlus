@@ -20,6 +20,7 @@ Not self-hosting? Use one of the public instances hosted by [Elfhosted](https://
 - **Quality badges** - 4K, Remux, Dolby Vision, HDR and so on, read from AIOStreams, most Stremio addons, QualiCache, or your own Plex or Jellyfin files.
 - **Title logos** - over textless art, in the language you choose, with automatic checks for posters that already have a title printed on them.
 - **Landscape posters** - a dedicated 16:9 layout for landscape and Continue Watching slots.
+- **Artwork delivery modes** - serve the selected source artwork unchanged, downscale it without overlays, or redirect TMDB artwork directly.
 - **Anime support** - AniList and Kitsu IDs work directly.
 - **Web configurator** - tune everything in the browser with a live preview, then copy a ready-made URL for your client.
 - **Admin dashboard** - manage the server from `/admin` instead of your compose file.
@@ -119,6 +120,21 @@ Open your instance's address in a browser to get the configurator. Pick a style,
 **Share settings** removes keys and personal choices and replaces the selected title with generic client placeholders. The shared URL can go directly into AIOMetadata, Nuvio, Bingecat or Xperience. For Discover+, import it into the configurator and use **Copy config → Discover+**. Import already uses the local instance's domain; it does not need the source domain replaced.
 
 Instances are private for sharing by default: shared URLs use `https://postersplus.cc`, so direct client requests go to that public instance and use its server-side configuration and resources. Public operators can explicitly set **Public share origin** (`PUBLIC_SHARE_ORIGIN`) to their canonical HTTPS origin, such as `https://posters.example.com`. Use an origin only, with no path, credentials, query or fragment, and only for an instance intended for public use without an access key. Blank or invalid values use the fallback. This setting does not change access controls; setting `PUBLIC_URL` alone does not opt in. Opening a public instance through a private address still shares only the configured public origin.
+
+### Artwork delivery and resolution
+
+The configurator's **Artwork delivery** setting controls what the poster endpoint returns:
+
+- **Processed** (default) uses the normal PostersPlus pipeline, including logos, ratings, badges and other overlays.
+- **Original** serves the selected source image bytes without resizing, cropping or overlays.
+- **Original Resized** serves the selected source artwork without overlays or cropping, downscaled only when it is wider than the requested resolution. Its aspect ratio is preserved and it is never upscaled.
+- **Redirect to TMDB** sends clients directly to TMDB's original artwork URL when the selected image is hosted by TMDB. For Fanart, TVDB, anime-provider or operator-uploaded artwork, it falls back to serving the original bytes from PostersPlus.
+
+The **Resolution** selector chooses the requested output width for the current preview shape. The server clamps requests to **Maximum poster resolution** or **Maximum landscape resolution**. A landscape URL uses `shape=landscape` (or the client's `{shape}` placeholder) with `resolution=3840` for a 4K-wide output. This does not guarantee that the source image itself is 4K.
+
+To request 4K landscape artwork, set the instance's **Maximum landscape resolution** to at least `3840`, then select `3840` in the configurator's Landscape preview. The configurator includes the resolution in the generated URL automatically. For hand-edited URLs, add `&resolution=3840`. Raising the server maximum does not automatically make every request 4K.
+
+See [URL_REFERENCE.md](URL_REFERENCE.md#artwork-delivery) for the exact URL behavior and resolution tables, and [CONFIGURATION.md](CONFIGURATION.md#settings-reference) for the server-side limits.
 
 > **Exposing it safely.** Clients need to reach PostersPlus over **HTTPS**, e.g. behind [Caddy](https://caddyserver.com/) or [Traefik](https://traefik.io/), with `ACCESS_KEY` set. If you use AIOMetadata, you can instead turn on its image proxy and keep PostersPlus off the internet entirely: use `http://postersplus:8000` as the address so the two talk over Docker's internal network. That's a little slower but the most secure option.
 

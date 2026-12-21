@@ -100,6 +100,17 @@ REPORTS_PURGE_THRESHOLD = int(_env('REPORTS_PURGE_THRESHOLD', "50", group='Poste
 # 500 and a large peak of memory, so a public instance must not let anyone
 # request them.  Requests above the cap get the largest allowed size instead.
 MAX_POSTER_RESOLUTION = int(_env('MAX_POSTER_RESOLUTION', "500", group='Access & serving', kind='choice', label='Maximum poster resolution', help="Max portrait width allowed via the resolution parameter (higher requests clamp here; 500 disables larger sizes). High sizes cost far more CPU/RAM (2000 px ≈ 12× 500 px).", choices=('500', '780', '1000', '1500', '2000')))
+# Largest landscape width the resolution URL parameter may request.
+# Requests above the cap are clamped to the largest allowed size.
+MAX_LANDSCAPE_RESOLUTION = int(_env(
+    'MAX_LANDSCAPE_RESOLUTION',
+    "1280",
+    group='Access & serving',
+    kind='choice',
+    label='Maximum landscape resolution',
+    help="Max landscape width allowed via the resolution parameter. Higher requests are clamped to this size. Large renders cost significantly more CPU and RAM.",
+    choices=('500', '780', '1280', '1500', '1920', '2560', '3000', '3840')
+))
 # Whether the configurator's live preview renders at the resolution picked
 # there.  Off: the preview stays at 500 wide (it is displayed smaller than that
 # anyway, and every fixed-pixel setting scales with the canvas, so it looks the
@@ -302,8 +313,8 @@ POSTER_HEIGHT = 750
 # sharp image, and small enough that a WebP stays inside Stremio's 100kb poster
 # guidance.  The source backdrop is fetched at w1280 and fitted down to this.
 
-LANDSCAPE_WIDTH  = 1000
-LANDSCAPE_HEIGHT = 563
+LANDSCAPE_WIDTH  = 1280
+LANDSCAPE_HEIGHT = 720
 
 # Rating & Genre Label Defaults
 

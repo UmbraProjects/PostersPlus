@@ -12,6 +12,8 @@ from urllib.parse import parse_qsl
 import main
 import param_aliases
 import reports
+import tmdb
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 # Names a client substitutes, or that say which title: never shortened.
@@ -60,6 +62,95 @@ class TableTests(unittest.TestCase):
         changed = {k: (v, param_aliases.ALIASES.get(k)) for k, v in snapshot.items()
                    if param_aliases.ALIASES.get(k) != v}
         self.assertEqual(changed, {})
+
+
+class ArtworkDeliveryTests(unittest.TestCase):
+    def test_delivery_mode_defaults_and_validation(self):
+        self.assertEqual(main.build_request_config({}).artwork_delivery, "processed")
+        for mode in ("processed", "original", "original_resized", "redirect"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    main.build_request_config({"artwork_delivery": mode}).artwork_delivery,
+                    mode,
+                )
+        self.assertEqual(
+            main.build_request_config({"artwork_delivery": "unknown"}).artwork_delivery,
+            "processed",
+        )
+
+    def test_resolution_is_shape_specific_and_clamped_to_server_limits(self):
+        from unittest.mock import patch
+
+        with patch.object(main._cfg, "MAX_POSTER_RESOLUTION", 780):
+            portrait = main.build_request_config({
+                "shape": "portrait",
+                "resolution": "2000",
+            })
+        self.assertEqual(portrait.poster_width, 780)
+
+        with patch.object(main._cfg, "MAX_LANDSCAPE_RESOLUTION", 1920):
+            landscape = main.build_request_config({
+                "shape": "landscape",
+                "resolution": "3840",
+            })
+        self.assertEqual(landscape.landscape_width, 1920)
+
+    def test_only_tmdb_paths_can_be_redirected(self):
+        self.assertEqual(
+            main.tmdb_original_art_url("/abc123.jpg"),
+            "https://image.tmdb.org/t/p/original/abc123.jpg",
+        )
+        self.assertIsNone(main.tmdb_original_art_url("https://fanart.tv/image.jpg"))
+        self.assertIsNone(main.tmdb_original_art_url("custom:abc123.jpg"))
+        self.assertIsNone(main.tmdb_original_art_url("//example.com/image.jpg"))
+
+    def test_custom_artwork_media_type_is_detected_from_image_bytes(self):
+        import io
+
+        image = Image.new("RGB", (12, 8), (10, 20, 30))
+        encoded = io.BytesIO()
+        image.save(encoded, format="PNG")
+
+        self.assertEqual(
+            main._artwork_media_type("custom:uploaded-art", encoded.getvalue()),
+            "image/png",
+        )
+        # A real extension remains authoritative for remote image URLs.
+        self.assertEqual(
+            main._artwork_media_type("https://cdn.example/image.webp", encoded.getvalue()),
+            "image/webp",
+        )
+
+    def test_original_art_resizing_preserves_ratio_never_upscales_and_separates_cache(self):
+        import io
+        from unittest.mock import patch
+
+        source = Image.new("RGB", (120, 60), (30, 80, 120))
+        encoded = io.BytesIO()
+        source.save(encoded, format="PNG")
+        original = encoded.getvalue()
+
+        async def fetch(width):
+            with patch("tmdb.get_cached_tmdb_poster", return_value=None), \
+                    patch("tmdb.set_cached_tmdb_poster") as save_cache, \
+                    patch("art_overrides.custom_art_bytes", return_value=original):
+                result = await tmdb.fetch_original_art_bytes(
+                    None, "custom:test-art", max_width=width
+                )
+                return result, save_cache.call_args.args[0]
+
+        resized_50, key_50 = asyncio.run(fetch(50))
+        resized_100, key_100 = asyncio.run(fetch(100))
+        not_upscaled, key_200 = asyncio.run(fetch(200))
+
+        with Image.open(io.BytesIO(resized_50)) as image:
+            self.assertEqual(image.size, (50, 25))
+        with Image.open(io.BytesIO(resized_100)) as image:
+            self.assertEqual(image.size, (100, 50))
+        with Image.open(io.BytesIO(not_upscaled)) as image:
+            self.assertEqual(image.size, (120, 60))
+
+        self.assertEqual(len({key_50, key_100, key_200}), 3)
 
 
 class ReadingTests(unittest.TestCase):
