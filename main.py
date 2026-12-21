@@ -2348,9 +2348,8 @@ class RequestConfig:
     # custom, original, english, neutral and text.  See tmdb.LOGO_PRIORITY_SOURCES
     # for what each means and tmdb.parse_logo_priority for the canonical form.
     logo_priority: str = "native_original"
-    # How selected artwork is delivered: processed (normal compositor),
-    # original (source bytes without resizing/overlays), or redirect (302 to
-    # TMDB for TMDB-hosted art, otherwise the original-byte behaviour).
+    # How selected artwork is delivered: processed, original, original_resized
+    # (source artwork downscaled to the requested width), or redirect.
     artwork_delivery: str = "processed"
     # Fallback-poster style for titles with no art: "minimal" (procedural textured
     # backdrop) or "photoreal" (hand-made photographic art that blends with real
@@ -3741,7 +3740,7 @@ def build_request_config(params: dict) -> RequestConfig:
         # Legacy param (boolean): true → native_original, false → native_text.
         cfg.logo_priority = "native_original" if _b("logo_native_fallback", True) else "native_text"
     _ad = (params.get("artwork_delivery") or "processed").strip().lower()
-    if _ad in ("processed", "original", "redirect"):
+    if _ad in ("processed", "original", "original_resized", "redirect"):
         cfg.artwork_delivery = _ad
     _fbs = (params.get("fallback_bg_style") or "").strip().lower()
     if _fbs in ("minimal", "photoreal"):
@@ -9104,6 +9103,7 @@ async def server_caps(request: Request, access_key: str = ""):
         # Largest resolution= the configurator may offer (MAX_POSTER_RESOLUTION);
         # at the default canvas width it hides the control altogether.
         "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
+        "max_landscape_resolution": max(_cfg.MAX_LANDSCAPE_RESOLUTION, _cfg.LANDSCAPE_WIDTH),
         "preview_at_resolution": bool(_cfg.PREVIEW_AT_RESOLUTION),
         "fanart_posters":        bool(_cfg.FANART_POSTERS and _cfg.FANART_API_KEY),
         "tvdb_posters":          tvdb.poster_source_enabled(),
@@ -13000,7 +13000,8 @@ async def get_poster(
                         f"Redirect requested for non-TMDB artwork on {tmdb_id}; "
                         "falling back to original bytes"
                     )
-                _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path)
+                _direct_art_width = (rcfg.landscape_width if _is_landscape else rcfg.poster_width) if rcfg.artwork_delivery == "original_resized" else None
+                _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path, max_width=_direct_art_width)
                 _direct_art_type = (
                     mimetypes.guess_type(urlsplit(_direct_art_path).path)[0]
                     or "image/jpeg"
