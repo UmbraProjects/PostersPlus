@@ -7,6 +7,7 @@ import hmac
 import io
 import json
 import logging
+import mimetypes
 import fcntl
 import os
 import random
@@ -1071,7 +1072,7 @@ from ratings import (
     _score_color_alt,
     _score_color_metal,
 )
-from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art, landscape_canvas, set_landscape_canvas
+from tmdb import composite_logo, logo_drop_shadow, paste_measured, LOGO_SHADOW_CHOICES, logo_centre_y, fetch_logo, image_language_order, fetch_poster_metadata, fetch_poster_image, fetch_backdrop_image, fetch_landscape_image, fetch_landscape_crop, fetch_trending_rank_entry, fetch_anime_trending_rank_entry, _expire_overlapping_lists, trending_kind, anime_split, ANIME_ENDPOINTS, ensure_trending_snapshot, fetch_trending_candidates, fetch_popular_candidates, fetch_supplemental_candidates, fetch_catalog_candidates, fetch_release_status, fetch_upcoming_movie_release, fetch_following_episode_date, fetch_recent_movie_digital_release_date, svg_logo_supported, tmdb_metadata_cache_key, _CROP_VERSION, _fetch_metahub_logo, LOGO_ABS_MAX_H, parse_logo_priority, logo_priority_sources, logo_priority_uses_custom, logo_priority_draws_text, logo_priority_falls_back_to_art, split_logo_priority_at_art, resolve_imdb_to_tmdb, resolve_tmdb_to_imdb, resolve_tvdb_to_tmdb, IdResolveError, TmdbIdGone, tmdb_bearer_auth, tmdb_key_rejected, mark_tmdb_id_gone, tmdb_id_gone, forget_imdb_mapping_to, poster_image_cache_key, backdrop_image_cache_key, trending_source_url, _compute_movie_status_from_dates, _parse_tmdb_date, fetch_badge_facts, fetch_network_logo_path, poster_canvas, set_poster_canvas, POSTER_WIDTHS, fetch_logo_image, fetch_original_art_bytes, tmdb_original_art_url, logo_language_steps, logo_step_available, _image_matches_language, sanitise_source_url, fetch_cropped_art, landscape_canvas, set_landscape_canvas
 # How long a poster rendered while its trending list was unreadable is kept:
 # the same as that list's retry cooldown.
 from tmdb import _TRENDING_SOURCE_RETRY_SECS as _TRENDING_UNREAD_TTL
@@ -2347,6 +2348,10 @@ class RequestConfig:
     # custom, original, english, neutral and text.  See tmdb.LOGO_PRIORITY_SOURCES
     # for what each means and tmdb.parse_logo_priority for the canonical form.
     logo_priority: str = "native_original"
+    # How selected artwork is delivered: processed (normal compositor),
+    # original (source bytes without resizing/overlays), or redirect (302 to
+    # TMDB for TMDB-hosted art, otherwise the original-byte behaviour).
+    artwork_delivery: str = "processed"
     # Fallback-poster style for titles with no art: "minimal" (procedural textured
     # backdrop) or "photoreal" (hand-made photographic art that blends with real
     # posters).  Missing photoreal art degrades to the minimal set.
@@ -3735,6 +3740,9 @@ def build_request_config(params: dict) -> RequestConfig:
     elif "logo_native_fallback" in params:
         # Legacy param (boolean): true → native_original, false → native_text.
         cfg.logo_priority = "native_original" if _b("logo_native_fallback", True) else "native_text"
+    _ad = (params.get("artwork_delivery") or "processed").strip().lower()
+    if _ad in ("processed", "original", "redirect"):
+        cfg.artwork_delivery = _ad
     _fbs = (params.get("fallback_bg_style") or "").strip().lower()
     if _fbs in ("minimal", "photoreal"):
         cfg.fallback_bg_style = _fbs
@@ -12954,6 +12962,54 @@ async def get_poster(
                     logger.info(f"TVDB poster rescue clean for {tmdb_id} — using with logo")
                 else:
                     _image_coro = fetch_poster_image(client, tmdb_id, type, poster_path)
+
+        # Delivery overrides the normal compositor. Resolve the exact artwork
+        # chosen above (including operator overrides and provider fallbacks),
+        # then return its source bytes before OCR, ratings, badges or rendering
+        # are started. A title with no real artwork keeps the normal fallback
+        # canvas and therefore follows the processed pipeline.
+        if rcfg.artwork_delivery != "processed":
+            if _is_landscape:
+                _direct_art_path = (
+                    _ls_path if _ls_path is not None
+                    else poster_path if rcfg.landscape_poster_crop else None
+                )
+                _direct_art_is_backdrop = _ls_path is not None
+            else:
+                _direct_art_path = (
+                    backdrop_path if _use_backdrop and backdrop_path else poster_path
+                )
+                _direct_art_is_backdrop = bool(_use_backdrop and backdrop_path)
+
+            if _direct_art_path:
+                # _image_coro was prepared for the processed path but must not
+                # run in Original/Redirect mode (and must not leak an
+                # un-awaited coroutine warning).
+                if hasattr(_image_coro, "close"):
+                    _image_coro.close()
+                _tmdb_art_url = tmdb_original_art_url(_direct_art_path)
+                if rcfg.artwork_delivery == "redirect" and _tmdb_art_url:
+                    logger.info(f"Redirecting original TMDB artwork for {tmdb_id}: {_tmdb_art_url}")
+                    return RedirectResponse(
+                        url=_tmdb_art_url,
+                        status_code=302,
+                        headers={"Cache-Control": "public, max-age=86400"},
+                    )
+                if rcfg.artwork_delivery == "redirect" and not _tmdb_art_url:
+                    logger.info(
+                        f"Redirect requested for non-TMDB artwork on {tmdb_id}; "
+                        "falling back to original bytes"
+                    )
+                _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path)
+                _direct_art_type = (
+                    mimetypes.guess_type(urlsplit(_direct_art_path).path)[0]
+                    or "image/jpeg"
+                )
+                return Response(
+                    content=_direct_art_bytes,
+                    media_type=_direct_art_type,
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
 
         # Start eligible foreground OCR as soon as the image arrives. Higher-vote
         # assets are recorded as deferred work instead: the request keeps waiting
