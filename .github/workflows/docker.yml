@@ -57,7 +57,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/tetrax-10/postersplus-4k-backdrops
+          images: ghcr.io/umbraprojects/postersplus
           # Disable the metadata-action's automatic :latest behaviour — its
           # default (latest=auto) adds :latest to every semver tag push, so
           # parallel v1.0.0 / v1.0.1 / v1.0.2 builds race to claim it and
