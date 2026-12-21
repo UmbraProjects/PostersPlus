@@ -3410,6 +3410,14 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
         <div class="section" data-tab="logo">
           <div class="section-body">
             <span class="group-title">Artwork</span>
+            <div class="field">
+              <label class="field-label" data-tip="Processed keeps the normal PostersPlus pipeline. Original returns the selected source image without resizing, overlays or other processing. Redirect sends TMDB artwork directly to the client; artwork from other sources falls back to Original.">Artwork Delivery</label>
+              <select id="cfg-artwork-delivery" onchange="build(); queuePreviewReload()">
+                <option value="processed" selected>Processed</option>
+                <option value="original">Original</option>
+                <option value="redirect">Redirect to TMDB</option>
+              </select>
+            </div>
             <!-- Landscape's art choice; the rest of this group is portrait's. -->
             <div class="landscape-only">
               <div class="field">
@@ -7963,6 +7971,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
   }
   params.set('logo_language',         logoLanguage);
   params.set('logo_priority',         vEl('cfg-logo-priority') || 'native_original');
+  const _artworkDelivery = vEl('cfg-artwork-delivery') || 'processed';
+  if (_artworkDelivery !== 'processed') params.set('artwork_delivery', _artworkDelivery);
   {
     // Only emit the secondary language when the priority lists Custom, so
     // unrelated URLs stay clean and cache keys don't needlessly diverge.
@@ -11106,7 +11116,7 @@ const _LANDSCAPE_ONLY_CONTROLS = ['cfg-landscape-art', ...LANDSCAPE_SOURCE_IDS, 
 // keys — settingsOnly leaves them alone in any case).
 const _BOTH_SHAPES_CONTROLS = new Set([
   ..._SHAPE_SHARED, ..._LANDSCAPE_ONLY_CONTROLS, 'tog-landscape',
-  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority',
+  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority', 'cfg-artwork-delivery',
   'tog-fallback-imdb', 'cfg-imdb-rating-source', 'cfg-tmdb-rating-source',
   'tog-release-cinema-only', 'tog-release-dates', 'tog-airing-dates', 'tog-anime-weights',
   'tog-hide-unreleased-rating', 'cfg-label-font', 'cfg-original-labels',
@@ -11474,6 +11484,9 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
   }
   if (p.has('logo_language_secondary')) _setEl('cfg-language-secondary', p.get('logo_language_secondary'));
   buildLogoPriorityList();
+  _setEl('cfg-artwork-delivery',
+         ['original', 'redirect'].includes((p.get('artwork_delivery') || '').toLowerCase())
+           ? p.get('artwork_delivery').toLowerCase() : 'processed');
   if (p.has('fallback_bg_style')) _setEl('cfg-fallback-bg-style', p.get('fallback_bg_style'));
   if (p.has('top_gradient')) {
     // Accept legacy boolean values from pre-v1.0.4 URLs
