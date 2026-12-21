@@ -1,4 +1,4 @@
-# PostersPlus
+# PostersPlus.
 
 A self-hosted poster service that puts ratings, award sashes, quality badges and title logos onto movie and TV artwork. It works with AIOMetadata, Nuvio, Bingecat, Plex, Jellyfin, and anything else that can pass an IMDb, TMDB, AniList or Kitsu ID.
 
