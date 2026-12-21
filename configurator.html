@@ -3399,7 +3399,7 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
           <div class="section-body">
             <span class="group-title">Artwork</span>
             <div class="field">
-              <label class="field-label" data-tip="Processed keeps the normal PostersPlus pipeline. Original returns the selected source image without resizing, overlays or other processing. Redirect sends TMDB artwork directly to the client; artwork from other sources falls back to Original.">Artwork Delivery</label>
+              <label class="field-label" data-tip="Processed keeps the normal PostersPlus pipeline. Original returns the source image unchanged. Original Resized keeps the source artwork but scales it down to the selected resolution. Redirect sends TMDB artwork directly to the client; other sources fall back to Original.">Artwork Delivery</label>
               <select id="cfg-artwork-delivery" onchange="build(); queuePreviewReload()">
                 <option value="processed" selected>Processed</option>
                 <option value="original">Original</option>
@@ -5267,7 +5267,8 @@ function updateResolutionAvailability() {
       : `${width} × ${Math.round(width * 3 / 2)}${width === 500 ? ' (default)' : ''}`;
     return opt;
   }));
-  const selected = allowed.includes(Number(previous)) ? Number(previous) : Math.max(...allowed);
+  const selected = allowed.includes(Number(previous)) ? Number(previous)
+    : allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed);
   sel.value = String(selected);
   field.hidden = allowed.length <= 1;
   document.getElementById('resolution-label')?.setAttribute('data-tip',
