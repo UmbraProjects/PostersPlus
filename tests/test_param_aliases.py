@@ -62,6 +62,30 @@ class TableTests(unittest.TestCase):
         self.assertEqual(changed, {})
 
 
+class ArtworkDeliveryTests(unittest.TestCase):
+    def test_delivery_mode_defaults_and_validation(self):
+        self.assertEqual(main.build_request_config({}).artwork_delivery, "processed")
+        for mode in ("processed", "original", "redirect"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    main.build_request_config({"artwork_delivery": mode}).artwork_delivery,
+                    mode,
+                )
+        self.assertEqual(
+            main.build_request_config({"artwork_delivery": "unknown"}).artwork_delivery,
+            "processed",
+        )
+
+    def test_only_tmdb_paths_can_be_redirected(self):
+        self.assertEqual(
+            main.tmdb_original_art_url("/abc123.jpg"),
+            "https://image.tmdb.org/t/p/original/abc123.jpg",
+        )
+        self.assertIsNone(main.tmdb_original_art_url("https://fanart.tv/image.jpg"))
+        self.assertIsNone(main.tmdb_original_art_url("custom:abc123.jpg"))
+        self.assertIsNone(main.tmdb_original_art_url("//example.com/image.jpg"))
+
+
 class ReadingTests(unittest.TestCase):
     def test_expand_spells_out_and_the_long_name_wins(self):
         self.assertEqual(
