@@ -208,8 +208,8 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `anime_movie_weights` | `amw` |
 | `anime_provider_art` | `apa` |
 | `anime_tv_weights` | `atw` |
-| `artwork_delivery` | `ad` |
 | `art_gain` | `ag` |
+| `artwork_delivery` | `ad` |
 | `badge_anchor_x` | `bax` |
 | `badge_anchor_y` | `bay` |
 | `badge_cert_country` | `bcc` |
@@ -224,9 +224,9 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `badge_height` | `bh` |
 | `badge_legacy_style` | `blst` |
 | `badge_logo_scale` | `bls` |
-| `badge_overflow` | `bof` |
 | `badge_logo_style` | `blgs` |
 | `badge_min_score` | `bms` |
+| `badge_overflow` | `bof` |
 | `badge_pos` | `bp` |
 | `badge_quality_style` | `bqs` |
 | `bar_accent` | `ba` |
@@ -259,6 +259,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `imdb_rating_source` | `irs` |
 | `label_font` | `lf` |
 | `label_language` | `lla` |
+| `landscape_anime_provider_art` | `_apa` |
 | `landscape_art` | `_art` |
 | `landscape_art_source_anime` | `_asa` |
 | `landscape_art_source_movie` | `_asm` |
@@ -275,9 +276,9 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_badge_group4` | `_bg4` |
 | `landscape_badge_height` | `_bh` |
 | `landscape_badge_logo_scale` | `_bls` |
-| `landscape_badge_overflow` | `_bof` |
 | `landscape_badge_logo_style` | `_blgs` |
 | `landscape_badge_opacity` | `_bo` |
+| `landscape_badge_overflow` | `_bof` |
 | `landscape_badge_pos` | `_bp` |
 | `landscape_badge_quality_style` | `_bqs` |
 | `landscape_badge_saturation` | `_bsa` |
@@ -315,11 +316,12 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_logo_scale` | `_ls` |
 | `landscape_meta_order` | `_mo` |
 | `landscape_poster_crop` | `_pc` |
+| `landscape_poster_pick` | `_pp` |
+| `landscape_rating_badge_list` | `_rbl` |
 | `landscape_rating_badge_max` | `_rbm` |
 | `landscape_rating_badge_scale` | `_rbs` |
 | `landscape_rating_badge_style` | `_rbst` |
 | `landscape_rating_badges` | `_rb` |
-| `landscape_rating_badge_list` | `_rbl` |
 | `landscape_rating_mode` | `_rmo` |
 | `landscape_rating_separator` | `_rs` |
 | `landscape_sash_mode` | `_sm` |
@@ -355,6 +357,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_vignette_color_style` | `_vcs` |
 | `landscape_vignette_poster_color_bottom` | `_vpcb` |
 | `landscape_vignette_poster_color_top` | `_vpct` |
+| `landscape_width` | `_pw` |
 | `landscape_winner_star` | `_ws` |
 | `logo_bottom_anchor` | `lba` |
 | `logo_bottom_ratio` | `lbr` |
@@ -458,8 +461,6 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `vignette_poster_color_bottom` | `vpcb` |
 | `vignette_poster_color_top` | `vpct` |
 | `wait_for_quality` | `wfq` |
-| `landscape_anime_provider_art` | `_apa` |
-| `landscape_poster_pick` | `_pp` |
 <!-- param-aliases:end -->
 
 </details>
