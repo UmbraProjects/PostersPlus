@@ -34,6 +34,7 @@ ALIASES: dict[str, str] = {
     "anime_movie_weights": "amw",
     "anime_provider_art": "apa",
     "anime_tv_weights": "atw",
+    "artwork_delivery": "ad",
     "badge_anchor_x": "bax",
     "badge_anchor_y": "bay",
     "badge_cert_country": "bcc",
