@@ -9103,7 +9103,10 @@ async def server_caps(request: Request, access_key: str = ""):
         # Largest resolution= the configurator may offer (MAX_POSTER_RESOLUTION);
         # at the default canvas width it hides the control altogether.
         "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
-        "max_landscape_resolution": max(_cfg.MAX_LANDSCAPE_RESOLUTION, _cfg.LANDSCAPE_WIDTH),
+        # The parser clamps requested landscape widths to this exact cap;
+        # unlike the default canvas, the configurator must not offer widths
+        # that the request parser will silently reduce.
+        "max_landscape_resolution": _cfg.MAX_LANDSCAPE_RESOLUTION,
         "default_landscape_width": max(
             w for w in LANDSCAPE_WIDTHS
             if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
