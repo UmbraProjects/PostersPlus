@@ -9104,7 +9104,10 @@ async def server_caps(request: Request, access_key: str = ""):
         # at the default canvas width it hides the control altogether.
         "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
         "max_landscape_resolution": max(_cfg.MAX_LANDSCAPE_RESOLUTION, _cfg.LANDSCAPE_WIDTH),
-        "default_landscape_width": _cfg.LANDSCAPE_WIDTH,
+        "default_landscape_width": max(
+            w for w in LANDSCAPE_WIDTHS
+            if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
+        ),
         "preview_at_resolution": bool(_cfg.PREVIEW_AT_RESOLUTION),
         "fanart_posters":        bool(_cfg.FANART_POSTERS and _cfg.FANART_API_KEY),
         "tvdb_posters":          tvdb.poster_source_enabled(),
