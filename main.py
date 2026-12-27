@@ -12096,7 +12096,7 @@ async def get_poster(
             # Fire-and-forget background fetch — poster is served immediately
             # without badges; the cache will be warm on the next request.
             # Torrentio, Comet and AIOStreams all accept an anime-native stream id
-            # ("kitsu:12345:1:1") because that is exactly what Stremio sends them
+            # ("kitsu:12345:1") because that is exactly what Stremio sends them
             # for Kitsu-catalogue items, so that form passes straight through and
             # the quality badge keeps working without an IMDb id.
             if quality_id not in _quality_bg_inflight:
