@@ -106,6 +106,8 @@ async def _vetted_cover(client: httpx.AsyncClient, tmdb_id: str, url: str) -> bo
     except tmdb.BlankArtError:
         return False
 
+    canvas_h = tmdb.landscape_canvas()[1]
+
     def check() -> bool:
         try:
             image = Image.open(io.BytesIO(content))
@@ -114,7 +116,7 @@ async def _vetted_cover(client: httpx.AsyncClient, tmdb_id: str, url: str) -> bo
             logger.info(f"Season cover isn't an image we can read: {url}")
             return False
         with image:
-            if _cut_height(*image.size) < _MIN_CUT_HEIGHT * _cfg.LANDSCAPE_HEIGHT:
+            if _cut_height(*image.size) < _MIN_CUT_HEIGHT * canvas_h:
                 logger.info(f"Season cover too small for landscape: {url} {image.size}")
                 return False
             cut = tmdb.normalise_landscape(image.convert("RGBA"))

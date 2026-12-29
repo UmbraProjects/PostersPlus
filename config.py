@@ -102,17 +102,46 @@ REPORTS_PURGE_THRESHOLD = int(_env('REPORTS_PURGE_THRESHOLD', "50", group='Poste
 # 500 and a large peak of memory, so a public instance must not let anyone
 # request them.  Requests above the cap get the largest allowed size instead.
 MAX_POSTER_RESOLUTION = int(_env('MAX_POSTER_RESOLUTION', "500", group='Access & serving', kind='choice', label='Maximum poster resolution', help="Max portrait width allowed via the resolution parameter (higher requests clamp here; 500 disables larger sizes). High sizes cost far more CPU/RAM (2000 px ≈ 12× 500 px).", choices=('500', '780', '1000', '1500', '2000')))
-# Largest landscape width the resolution URL parameter may request.
-# Requests above the cap are clamped to the largest allowed size.
+# Largest landscape width the landscape_resolution URL parameter may request.
+# Off (1000, the default canvas) unless raised: larger landscape renders cost
+# far more CPU and memory, so requests above the cap clamp here.
 MAX_LANDSCAPE_RESOLUTION = int(_env(
     'MAX_LANDSCAPE_RESOLUTION',
-    "1280",
+    "1000",
     group='Access & serving',
     kind='choice',
     label='Maximum landscape resolution',
-    help="Max landscape width allowed via the resolution parameter. Higher requests are clamped to this size. Large renders cost significantly more CPU and RAM.",
-    choices=('500', '780', '1280', '1500', '1920', '2560', '3000', '3840')
+    help="Max landscape width allowed via landscape_resolution (higher requests clamp here; 1000 disables larger sizes). Large renders cost significantly more CPU and RAM.",
+    choices=('1000', '1280', '1500', '1920', '2560', '3000', '3840')
 ))
+# Full-screen title backdrops on /backdrop (and opt-in shape=backdrop on
+# /poster). Off by default so public instances don't serve or cache large
+# backdrops unintentionally; 'redirect' sends a 302 straight to TMDB/provider
+# art (zero disk cache or image bandwidth); 'proxy' also allows serving
+# original or downscaled bytes from this instance.
+BACKDROP_MODE = _env(
+    'BACKDROP_MODE',
+    "off",
+    group='Access & serving',
+    kind='choice',
+    label='Backdrop delivery (/backdrop)',
+    help="Serve full-screen title backdrops on /backdrop (and opt-in shape=backdrop). 'off' disables it; 'redirect' sends a 302 to provider art with zero disk cache or image bandwidth; 'proxy' also allows serving original or downscaled bytes from this instance.",
+    choices=('off', 'redirect', 'proxy'),
+).strip().lower()
+if BACKDROP_MODE not in ('off', 'redirect', 'proxy'):
+    BACKDROP_MODE = 'off'
+MAX_BACKDROP_RESOLUTION = _env(
+    'MAX_BACKDROP_RESOLUTION',
+    "1920",
+    group='Access & serving',
+    kind='choice',
+    label='Maximum backdrop resolution',
+    show_if=('BACKDROP_MODE', ('proxy',)),
+    help="Max width /backdrop may resize or proxy when BACKDROP_MODE is 'proxy' ('original' allows full unresized bytes). Higher requests clamp here.",
+    choices=('1280', '1920', '2560', '3840', 'original'),
+).strip().lower()
+if MAX_BACKDROP_RESOLUTION not in ('1280', '1920', '2560', '3840', 'original'):
+    MAX_BACKDROP_RESOLUTION = '1920'
 # Whether the configurator's live preview renders at the resolution picked
 # there.  Off: the preview stays at 500 wide (it is displayed smaller than that
 # anyway, and every fixed-pixel setting scales with the canvas, so it looks the
@@ -315,8 +344,8 @@ POSTER_HEIGHT = 750
 # sharp image, and small enough that a WebP stays inside Stremio's 100kb poster
 # guidance.  The source backdrop is fetched at w1280 and fitted down to this.
 
-LANDSCAPE_WIDTH  = 1280
-LANDSCAPE_HEIGHT = 720
+LANDSCAPE_WIDTH  = 1000
+LANDSCAPE_HEIGHT = 563
 
 # Rating & Genre Label Defaults
 

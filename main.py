@@ -1086,17 +1086,10 @@ import award_lists
 from mdblist_batch import RatingBatcher
 
 # Supported landscape canvas widths (16:9).
-# Includes portrait-supported sizes plus larger landscape sizes.
-LANDSCAPE_WIDTHS = tuple(sorted({
-    500,
-    780,
-    1280,
-    1500,
-    1920,
-    2560,
-    3000,
-    3840,
-}))
+# Default is 1000 (1000x563); larger widths opt in via MAX_LANDSCAPE_RESOLUTION.
+LANDSCAPE_WIDTHS = (1000, 1280, 1500, 1920, 2560, 3000, 3840)
+# Supported /backdrop widths (16:9 / source aspect ratio, never upscaled).
+BACKDROP_WIDTHS = (1280, 1920, 2560, 3840)
 
 # Live renders that miss the rating cache within the batch window of each
 # other, on the same route, type and key, share one bulk request
@@ -2356,9 +2349,6 @@ class RequestConfig:
     # custom, original, english, neutral and text.  See tmdb.LOGO_PRIORITY_SOURCES
     # for what each means and tmdb.parse_logo_priority for the canonical form.
     logo_priority: str = "native_original"
-    # How selected artwork is delivered: processed, original, original_resized
-    # (source artwork downscaled to the requested width), or redirect.
-    artwork_delivery: str = "processed"
     # Fallback-poster style for titles with no art: "minimal" (procedural textured
     # backdrop) or "photoreal" (hand-made photographic art that blends with real
     # posters).  Missing photoreal art degrades to the minimal set.
@@ -2475,18 +2465,16 @@ class RequestConfig:
     # "portrait" (default, unchanged) | "landscape".  Landscape is a separate
     # renderer, not a variant of the portrait layout — see landscape.py.
     shape: str = "portrait"
-    # Portrait canvas width, 2:3.
+    # Portrait canvas width, 2:3: 500 (the default), 780 (TMDB's w780 art), or
+    # 1000 / 1500 / 2000 (the original art, shrunk to fit) — tmdb.POSTER_WIDTHS.
     # "resolution" in the URL.
-    poster_width: int = 500
-    # Landscape canvas width, 16:9. Defaults to config.LANDSCAPE_WIDTH.
-    # Uses the same "resolution" URL parameter as portrait.
     # Fixed-pixel settings (badge height/gap, glow blur) are given at 500 and
     # scaled to the canvas at render time — see _scale_render_cfg.
     poster_width: int = 500
-    landscape_width: int = max(
-        w for w in LANDSCAPE_WIDTHS
-        if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
-    )
+    # Landscape canvas width, 16:9: 1000 (the default, 1000x563) or larger
+    # widths in LANDSCAPE_WIDTHS when MAX_LANDSCAPE_RESOLUTION allows them.
+    # "landscape_resolution" in the URL (independent of portrait's resolution=).
+    landscape_width: int = 1000
     # Which art the landscape renderer draws on:
     #   "textless" — the language-neutral backdrop, with our logo composited
     #   "original" — the highest-voted language-tagged backdrop (title treatment
@@ -2794,6 +2782,10 @@ _LANDSCAPE_OWN_PARAMS: tuple[str, ...] = (
     # on landscape.  Its control was portrait-only, so the plain name in a
     # landscape URL is always the portrait sash's colour.
     "sash_text_color",
+    # Landscape card width is separate from portrait's resolution= so a dual-shape
+    # "{shape}" URL can pick portrait and landscape resolutions independently and
+    # existing URLs carrying resolution= for portrait don't resize landscape cards.
+    "resolution",
 )
 
 
@@ -3196,7 +3188,7 @@ _LANDSCAPE_BADGE_TUNING: dict[str, tuple[float, float]] = {
     "landscape_badge_y":             (-0.07, 0.30),
 }
 
-_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": _cfg.LANDSCAPE_WIDTH, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
+_SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": 1000, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
                               "trending_list": "",
                               "rating_badge_style": "color",
                               "cinema_greyscale_without_sash": False, "trending_style": "sash",
@@ -3448,8 +3440,7 @@ def build_request_config(params: dict) -> RequestConfig:
 
     if cfg.shape == "landscape":
         if _res_width in LANDSCAPE_WIDTHS:
-            _res_cap = _cfg.MAX_LANDSCAPE_RESOLUTION
-
+            _res_cap = max(_cfg.MAX_LANDSCAPE_RESOLUTION, _cfg.LANDSCAPE_WIDTH)
             cfg.landscape_width = max(
                 w for w in LANDSCAPE_WIDTHS
                 if w <= min(_res_width, _res_cap)
@@ -3457,7 +3448,6 @@ def build_request_config(params: dict) -> RequestConfig:
     else:
         if _res_width in POSTER_WIDTHS:
             _res_cap = max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH)
-
             cfg.poster_width = max(
                 w for w in POSTER_WIDTHS
                 if w <= min(_res_width, _res_cap)
@@ -3747,9 +3737,6 @@ def build_request_config(params: dict) -> RequestConfig:
     elif "logo_native_fallback" in params:
         # Legacy param (boolean): true → native_original, false → native_text.
         cfg.logo_priority = "native_original" if _b("logo_native_fallback", True) else "native_text"
-    _ad = (params.get("artwork_delivery") or "processed").strip().lower()
-    if _ad in ("processed", "original", "original_resized", "redirect"):
-        cfg.artwork_delivery = _ad
     _fbs = (params.get("fallback_bg_style") or "").strip().lower()
     if _fbs in ("minimal", "photoreal"):
         cfg.fallback_bg_style = _fbs
@@ -9110,17 +9097,12 @@ async def server_caps(request: Request, access_key: str = ""):
         "imdb_dataset_titles":   imdb_dataset.row_count(),
         # Offered beside the built-in sources in the weights and rating badges.
         "custom_rating_sources": [{"id": k, "name": v["name"]} for k, v in _cfg.CUSTOM_RATING_SOURCES.items()],
-        # Largest resolution= the configurator may offer (MAX_POSTER_RESOLUTION);
-        # at the default canvas width it hides the control altogether.
-        "max_poster_resolution": max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
-        # The parser clamps requested landscape widths to this exact cap;
-        # unlike the default canvas, the configurator must not offer widths
-        # that the request parser will silently reduce.
-        "max_landscape_resolution": _cfg.MAX_LANDSCAPE_RESOLUTION,
-        "default_landscape_width": max(
-            w for w in LANDSCAPE_WIDTHS
-            if w <= min(_cfg.LANDSCAPE_WIDTH, _cfg.MAX_LANDSCAPE_RESOLUTION)
-        ),
+        # Largest resolution= / landscape_resolution= the configurator may offer;
+        # at the default canvas width each control stays hidden.
+        "max_poster_resolution":    max(_cfg.MAX_POSTER_RESOLUTION, _cfg.POSTER_WIDTH),
+        "max_landscape_resolution": max(_cfg.MAX_LANDSCAPE_RESOLUTION, _cfg.LANDSCAPE_WIDTH),
+        "backdrop_mode":            _cfg.BACKDROP_MODE,
+        "max_backdrop_resolution":  _cfg.MAX_BACKDROP_RESOLUTION,
         "preview_at_resolution": bool(_cfg.PREVIEW_AT_RESOLUTION),
         "fanart_posters":        bool(_cfg.FANART_POSTERS and _cfg.FANART_API_KEY),
         "tvdb_posters":          tvdb.poster_source_enabled(),
@@ -12996,52 +12978,6 @@ async def get_poster(
                     logger.info(f"TVDB poster rescue clean for {tmdb_id} — using with logo")
                 else:
                     _image_coro = fetch_poster_image(client, tmdb_id, type, poster_path)
-
-        # Delivery overrides the normal compositor. Resolve the exact artwork
-        # chosen above (including operator overrides and provider fallbacks),
-        # then return its source bytes before OCR, ratings, badges or rendering
-        # are started. A title with no real artwork keeps the normal fallback
-        # canvas and therefore follows the processed pipeline.
-        if rcfg.artwork_delivery != "processed":
-            if _is_landscape:
-                _direct_art_path = (
-                    _ls_path if _ls_path is not None
-                    else poster_path if rcfg.landscape_poster_crop else None
-                )
-            else:
-                _direct_art_path = (
-                    backdrop_path if _use_backdrop and backdrop_path else poster_path
-                )
-
-            if _direct_art_path:
-                # _image_coro was prepared for the processed path but must not
-                # run in Original/Redirect mode (and must not leak an
-                # un-awaited coroutine warning).
-                if hasattr(_image_coro, "close"):
-                    _image_coro.close()
-                if hasattr(rating_coro, "close"):
-                    rating_coro.close()
-                _tmdb_art_url = tmdb_original_art_url(_direct_art_path)
-                if rcfg.artwork_delivery == "redirect" and _tmdb_art_url:
-                    logger.info(f"Redirecting original TMDB artwork for {tmdb_id}: {_tmdb_art_url}")
-                    return RedirectResponse(
-                        url=_tmdb_art_url,
-                        status_code=302,
-                        headers={"Cache-Control": "private, max-age=86400"},
-                    )
-                if rcfg.artwork_delivery == "redirect" and not _tmdb_art_url:
-                    logger.info(
-                        f"Redirect requested for non-TMDB artwork on {tmdb_id}; "
-                        "falling back to original bytes"
-                    )
-                _direct_art_width = (rcfg.landscape_width if _is_landscape else rcfg.poster_width) if rcfg.artwork_delivery == "original_resized" else None
-                _direct_art_bytes = await fetch_original_art_bytes(client, _direct_art_path, max_width=_direct_art_width)
-                _direct_art_type = _artwork_media_type(_direct_art_path, _direct_art_bytes)
-                return Response(
-                    content=_direct_art_bytes,
-                    media_type=_direct_art_type,
-                    headers={"Cache-Control": "private, max-age=86400"},
-                )
 
         # Start eligible foreground OCR as soon as the image arrives. Higher-vote
         # assets are recorded as deferred work instead: the request keeps waiting

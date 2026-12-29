@@ -89,6 +89,12 @@ _LOGO_MAX_W      = 0.42   # keeps the logo out of the info strip's half
 # TV.  A stacked logo now rises above a shallow band on its drop shadow.
 _LOGO_MAX_H      = 0.30
 
+# Reference height the fixed-pixel padding and shadow constants below were
+# tuned against (default 1000x563 canvas).  Non-default landscape resolutions
+# scale those constants by height / _REF_H so 1000x563 is bit-for-bit
+# unchanged while larger canvases keep the same proportions.
+_REF_H           = 563.0
+
 # Logo drop shadow: a diffuse pool rather than a hard offset copy, so a
 # wordmark lifts off a light patch of the band without a second outline.
 _LOGO_SHADOW_ALPHA = 200
@@ -611,10 +617,11 @@ def _badge_metrics(cfg, height: int) -> tuple[float, int, int, int, int]:
     scale = max(0.1, float(getattr(cfg, "landscape_badge_scale", 1.0) or 1.0))
     # Height is taken around the label as drawn, so a bigger font grows the
     # pill rather than eating its padding.
+    res_k = height / _REF_H
     th = max(1, int(height * _BADGE_FONT * scale * getattr(cfg, "landscape_badge_font", 1.0)))
-    pill_h = th + 2 * round(_BADGE_PAD_Y * scale)
+    pill_h = th + 2 * round(_BADGE_PAD_Y * scale * res_k)
     bh = max(th, round(pill_h * getattr(cfg, "landscape_badge_height", 1.0)))
-    pad_x = round(_BADGE_PAD_X * scale * getattr(cfg, "landscape_badge_width", 1.0))
+    pad_x = round(_BADGE_PAD_X * scale * res_k * getattr(cfg, "landscape_badge_width", 1.0))
     return scale, th, pad_x, (bh - th) // 2, bh
 
 
@@ -699,7 +706,7 @@ def _draw_badge(image: Image.Image, text: str, position: str, art: Image.Image,
                          getattr(cfg, "landscape_badge_opacity", _DARK_OPACITY), chip=chip)
     else:
         ink, tint = _glass_pill(image, (x, y, x + bw, y + bh), art, cfg, source=source, chip=chip)
-    draw.text((x + pad_x, y + pad_y - round(2 * scale)), text, font=font,
+    draw.text((x + pad_x, y + pad_y - round(2 * scale * height / _REF_H)), text, font=font,
               fill=(*ink, 245))
     return tint
 
@@ -757,8 +764,10 @@ def _draw_logo(image: Image.Image, logo: Image.Image, align: str = "left",
     # alpha on a canvas exactly its size clamps at the edges, and wherever the
     # ink reaches its bounding box the blur smears into a straight-edged slab
     # — the shadow came out as a box drawn around the logo.
-    _drop_shadow(image, drawn.getchannel("A"), x + _LOGO_SHADOW_DX, y + _LOGO_SHADOW_DY,
-                 _LOGO_SHADOW_BLUR, _LOGO_SHADOW_ALPHA)
+    res_k = height / _REF_H
+    _drop_shadow(image, drawn.getchannel("A"),
+                 x + round(_LOGO_SHADOW_DX * res_k), y + round(_LOGO_SHADOW_DY * res_k),
+                 _LOGO_SHADOW_BLUR * res_k, _LOGO_SHADOW_ALPHA)
     image.alpha_composite(drawn, (x, y))
     return drawn.height, x, x + drawn.width
 
@@ -1271,9 +1280,11 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
         # standing out.  The shadow is built on its own layer and the ink
         # punched out of it, leaving only the halo around the glyphs.
         x0, y0, x1, y1 = bbox
+        res_k = height / _REF_H
         shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        _drop_shadow(shadow, ink.crop(bbox), x0 + _LOGO_SHADOW_DX, y0 + _LOGO_SHADOW_DY,
-                     _INFO_SHADOW_BLUR * scale, _INFO_SHADOW_ALPHA)
+        _drop_shadow(shadow, ink.crop(bbox),
+                     x0 + round(_LOGO_SHADOW_DX * res_k), y0 + round(_LOGO_SHADOW_DY * res_k),
+                     _INFO_SHADOW_BLUR * scale * res_k, _INFO_SHADOW_ALPHA)
         shadow.putalpha(ImageChops.multiply(shadow.getchannel("A"), ImageChops.invert(ink)))
         image.alpha_composite(shadow)
     image.alpha_composite(layer)
