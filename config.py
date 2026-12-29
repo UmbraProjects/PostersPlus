@@ -13,6 +13,8 @@ import os
 # returns the raw string to parse, honouring the saved settings file over the
 # environment over the default.  See settings.py for the precedence rules.
 from settings import env as _env, merge_order
+from custom_ratings import parse_sources as parse_custom_rating_sources
+from param_aliases import WEIGHT_SOURCES_LONG
 
 
 def effective_cpus() -> int:
@@ -1134,6 +1136,26 @@ SCORE_NORMALISERS = {
     "anilist":        lambda v: v,
     "kitsu":          lambda v: v,
 }
+
+# The operator's own rating sources (custom_ratings.py).  Each slug joins the
+# built-in sources at weight 0, stored already out of 100, so a request can
+# weight it or show its badge by slug and nothing changes for one that doesn't.
+CUSTOM_RATING_SOURCES = parse_custom_rating_sources(
+    _env('CUSTOM_RATING_SOURCES', "", group='Ratings', kind='text', label='Custom rating sources',
+         placeholder='[{"name": "Example", "url": "https://ratings.example/rating/{type}/{imdb_id}"}]',
+         help='JSON array of {"name", "url", "icon"?} sources, each URL answering a title\'s '
+              'rating as {"value": 7.6, "scale": 10}. Placeholders: {type} (movie / series), '
+              '{imdb_id}, {tmdb_id}, {title}, {year}. Requests pick them by name, lowercased '
+              'letters and digits only, in their weights and rating badges. icon: a '
+              'data:image/... base64 URI (png, webp or svg+xml).'),
+    # Built-in sources, the weight lists' short codes and the Posters+ badge.
+    reserved={*SCORE_NORMALISERS, *WEIGHT_SOURCES_LONG, "pplus"},
+)
+for _slug in CUSTOM_RATING_SOURCES:
+    SCORE_NORMALISERS[_slug] = lambda v: v
+    MOVIE_WEIGHTS[_slug] = TV_WEIGHTS[_slug] = 0
+ANIME_MOVIE_SOURCES += tuple(CUSTOM_RATING_SOURCES)
+ANIME_TV_SOURCES += tuple(CUSTOM_RATING_SOURCES)
 
 # Default Sash Priority
 
