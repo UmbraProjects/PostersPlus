@@ -19,8 +19,8 @@ Not self-hosting? Use one of the public instances hosted by [Elfhosted](https://
 - **Award sashes** - Oscars, Globes, Emmys, festival prizes, notable studios and cast, trending, new seasons, release status and more. You set the order and can turn any of them off.
 - **Quality badges** - 4K, Remux, Dolby Vision, HDR and so on, read from AIOStreams, most Stremio addons, QualiCache, or your own Plex or Jellyfin files.
 - **Title logos** - over textless art, in the language you choose, with automatic checks for posters that already have a title printed on them.
-- **Landscape posters** - a dedicated 16:9 layout for landscape and Continue Watching slots.
-- **Artwork delivery modes** - serve the selected source artwork unchanged, downscale it without overlays, or redirect TMDB artwork directly.
+- **Landscape posters** - a dedicated 16:9 layout for landscape and Continue Watching slots, with configurable resolution caps.
+- **Full-screen backdrops (`/backdrop`)** - optional clean 16:9 hero artwork (redirected to the provider or downscaled on the server) for AIOMetadata's Background URL Pattern and Nuvio's backdrop slot.
 - **Anime support** - AniList and Kitsu IDs work directly.
 - **Web configurator** - tune everything in the browser with a live preview, then copy a ready-made URL for your client.
 - **Admin dashboard** - manage the server from `/admin` instead of your compose file.
@@ -121,20 +121,19 @@ Open your instance's address in a browser to get the configurator. Pick a style,
 
 Instances are private for sharing by default: shared URLs use `https://postersplus.cc`, so direct client requests go to that public instance and use its server-side configuration and resources. Public operators can explicitly set **Public share origin** (`PUBLIC_SHARE_ORIGIN`) to their canonical HTTPS origin, such as `https://posters.example.com`. Use an origin only, with no path, credentials, query or fragment, and only for an instance intended for public use without an access key. Blank or invalid values use the fallback. This setting does not change access controls; setting `PUBLIC_URL` alone does not opt in. Opening a public instance through a private address still shares only the configured public origin.
 
-### Artwork delivery and resolution
+### Landscape resolution and full-screen backdrops
 
-The configurator's **Artwork delivery** setting controls what the poster endpoint returns:
+Portrait (`500×750`) and landscape (`1000×563`) poster cards keep their existing defaults. Operators can raise **Maximum poster resolution** (`MAX_POSTER_RESOLUTION`) or **Maximum landscape resolution** (`MAX_LANDSCAPE_RESOLUTION`) in `/admin` to unlock larger card sizes (`resolution=` for portrait, `landscape_resolution=` for landscape) independently on the same `{shape}` URL.
 
-- **Processed** (default) uses the normal PostersPlus pipeline, including logos, ratings, badges and other overlays.
-- **Original** serves the selected source image bytes without resizing, cropping or overlays.
-- **Original Resized** serves the selected source artwork without overlays or cropping, downscaled only when it is wider than the requested resolution. Its aspect ratio is preserved and it is never upscaled.
-- **Redirect to TMDB** sends clients directly to TMDB's original artwork URL when the selected image is hosted by TMDB. For Fanart, TVDB, anime-provider or operator-uploaded artwork, it falls back to serving the original bytes from PostersPlus.
+For full-screen hero backgrounds (with no overlays), enable **Backdrop delivery (`/backdrop`)** (`BACKDROP_MODE`) in `/admin`:
 
-The **Resolution** selector chooses the requested output width for the current preview shape. The server clamps requests to **Maximum poster resolution** or **Maximum landscape resolution**. A landscape URL uses `shape=landscape` (or the client's `{shape}` placeholder) with `resolution=3840` for a 4K-wide output. This does not guarantee that the source image itself is 4K.
+- **`off`** (default) disables `/backdrop` and keeps public instances free of backdrop traffic or cache growth.
+- **`redirect`** sends clients an HTTP 302 directly to TMDB / Fanart / TVDB artwork (zero disk cache or image bandwidth on PostersPlus; operator-uploaded custom files still serve from local disk).
+- **`proxy`** additionally allows serving downscaled (`delivery=resized`) or unresized (`delivery=original`, when `MAX_BACKDROP_RESOLUTION=original`) bytes from PostersPlus.
 
-To request 4K landscape artwork, set the instance's **Maximum landscape resolution** to at least `3840`, then select `3840` in the configurator's Landscape preview. The configurator includes the resolution in the generated URL automatically. For hand-edited URLs, add `&resolution=3840`. Raising the server maximum does not automatically make every request 4K.
+In the configurator's **Artwork** tab (when enabled), copy the ready-made `/backdrop` URL for AIOMetadata's **Background URL Pattern**, or toggle **Include in `{shape}` URL (Nuvio)** so Nuvio's `shape=backdrop` slot delegates to `/backdrop`.
 
-See [URL_REFERENCE.md](URL_REFERENCE.md#artwork-delivery) for the exact URL behavior and resolution tables, and [CONFIGURATION.md](CONFIGURATION.md#settings-reference) for the server-side limits.
+See [URL_REFERENCE.md](URL_REFERENCE.md#full-screen-backdrops-backdrop) for endpoint parameters and resolution tables, and [CONFIGURATION.md](CONFIGURATION.md#settings-reference) for server limits.
 
 > **Exposing it safely.** Clients need to reach PostersPlus over **HTTPS**, e.g. behind [Caddy](https://caddyserver.com/) or [Traefik](https://traefik.io/), with `ACCESS_KEY` set. If you use AIOMetadata, you can instead turn on its image proxy and keep PostersPlus off the internet entirely: use `http://postersplus:8000` as the address so the two talk over Docker's internal network. That's a little slower but the most secure option.
 

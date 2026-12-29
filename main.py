@@ -2782,10 +2782,6 @@ _LANDSCAPE_OWN_PARAMS: tuple[str, ...] = (
     # on landscape.  Its control was portrait-only, so the plain name in a
     # landscape URL is always the portrait sash's colour.
     "sash_text_color",
-    # Landscape card width is separate from portrait's resolution= so a dual-shape
-    # "{shape}" URL can pick portrait and landscape resolutions independently and
-    # existing URLs carrying resolution= for portrait don't resize landscape cards.
-    "resolution",
 )
 
 
@@ -3430,11 +3426,12 @@ def build_request_config(params: dict) -> RequestConfig:
     cfg.hide_unreleased_rating = _b("hide_unreleased_rating", cfg.hide_unreleased_rating)
 
     cfg.shape = _normalise_shape(params.get("shape"))
-    _res = (params.get("resolution") or "").strip().lower()
+    _res_raw = params.get("landscape_resolution") if cfg.shape == "landscape" else params.get("resolution")
+    _res = (_res_raw or "").strip().lower()
 
     # Length-capped before int(): past 4300 digits int() raises (CPython's
     # conversion limit), which was an unhandled 500.
-    _res_width = {"high": 780, "hd": 780}.get(_res) or (
+    _res_width = ({"high": 780, "hd": 780}.get(_res) if cfg.shape != "landscape" else None) or (
         int(_res) if _res.isascii() and _res.isdigit() and len(_res) <= 6 else None
     )
 

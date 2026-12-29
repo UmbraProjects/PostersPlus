@@ -2623,6 +2623,32 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                 <option value="stremio_desktop_web">Nuvio Desktop, Nuvio HTPC, Stremio Desktop</option>
               </select>
             </div>
+            <!-- Shown only when the server's MAX_POSTER_RESOLUTION allows more
+                 than the default canvas (serverCaps.max_poster_resolution). -->
+            <div class="field portrait-only" id="resolution-field" hidden>
+              <label class="field-label" id="resolution-label" data-tip="Portrait poster size. Larger posters look sharper on big screens but take longer to render and download.">Poster Resolution</label>
+              <select id="cfg-resolution" onchange="build(); if (serverCaps.preview_at_resolution) queuePreviewReload()">
+                <option value="500" selected>500 × 750 (default)</option>
+                <option value="780">780 × 1170</option>
+                <option value="1000">1000 × 1500</option>
+                <option value="1500">1500 × 2250</option>
+                <option value="2000">2000 × 3000</option>
+              </select>
+            </div>
+            <!-- Shown only when the server's MAX_LANDSCAPE_RESOLUTION allows more
+                 than the default 1000×563 landscape canvas. -->
+            <div class="field landscape-only" id="landscape-resolution-field" hidden>
+              <label class="field-label" id="landscape-resolution-label" data-tip="Landscape card size. Larger cards look sharper on big screens but take longer to render and download.">Landscape Resolution</label>
+              <select id="cfg-landscape-resolution" onchange="build(); if (serverCaps.preview_at_resolution) queuePreviewReload()">
+                <option value="1000" selected>1000 × 563 (default)</option>
+                <option value="1280">1280 × 720</option>
+                <option value="1500">1500 × 844</option>
+                <option value="1920">1920 × 1080</option>
+                <option value="2560">2560 × 1440</option>
+                <option value="3000">3000 × 1688</option>
+                <option value="3840">3840 × 2160</option>
+              </select>
+            </div>
             <div class="field-row">
             <div class="field">
               <label class="field-label" data-tip="★ marks languages whose poster text is fully translated, not just the logo.">Native Language</label>
@@ -3398,19 +3424,6 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
         <div class="section" data-tab="logo">
           <div class="section-body">
             <span class="group-title">Artwork</span>
-            <div class="field">
-              <label class="field-label" data-tip="Processed keeps the normal PostersPlus pipeline. Original returns the source image unchanged. Original Resized keeps the source artwork but scales it down to the selected resolution. Redirect sends TMDB artwork directly to the client; other sources fall back to Original.">Artwork Delivery</label>
-              <select id="cfg-artwork-delivery" onchange="build(); queuePreviewReload()">
-                <option value="processed" selected>Processed</option>
-                <option value="original">Original</option>
-                <option value="original_resized">Original Resized</option>
-                <option value="redirect">Redirect to TMDB</option>
-              </select>
-            </div>
-            <div class="field" id="resolution-field" hidden>
-              <label class="field-label" id="resolution-label" data-tip="Select the output width for the current preview shape.">Resolution</label>
-              <select id="cfg-resolution" onchange="build(); if (serverCaps.preview_at_resolution) queuePreviewReload()"></select>
-            </div>
             <!-- Landscape's art choice; the rest of this group is portrait's. -->
             <div class="landscape-only">
               <div class="field">
@@ -3420,6 +3433,40 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                   <option value="original">Original</option>
                 </select>
               </div>
+            </div>
+            <!-- Full-screen hero backdrops (/backdrop), shown only when the
+                 operator enables BACKDROP_MODE (redirect or proxy). -->
+            <div class="cfg-sep" id="backdrop-config-section" hidden>
+              <span class="group-title">Full-Screen Backdrops (/backdrop)</span>
+              <div class="field">
+                <label class="field-label" data-tip="Serves clean full-screen 16:9 backdrops without overlays for AIOMetadata's Background URL Pattern or Nuvio's backdrop slot. Redirect sends clients straight to the provider (zero server cache); Downscaled and Original proxy bytes from this instance when allowed.">Backdrop Delivery</label>
+                <select id="cfg-backdrop-delivery" onchange="updateBackdropAvailability(); build()">
+                  <option value="redirect" selected>Redirect to provider</option>
+                  <option value="resized">Downscaled</option>
+                  <option value="original">Original bytes</option>
+                </select>
+              </div>
+              <div class="field" id="backdrop-resolution-field">
+                <label class="field-label" data-tip="Target width for /backdrop. Redirect uses TMDB w1280 at 1280 or original otherwise; Downscaled never upscales.">Backdrop Resolution</label>
+                <select id="cfg-backdrop-resolution" onchange="build()">
+                  <option value="original" selected>Original (default)</option>
+                  <option value="1280">1280 × 720</option>
+                  <option value="1920">1920 × 1080</option>
+                  <option value="2560">2560 × 1440</option>
+                  <option value="3840">3840 × 2160</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="toggle-row">
+                  <span class="toggle-label" data-tip="Adds backdrop_delivery to your copied {shape} poster URL so Nuvio's backdrop slot uses /backdrop instead of falling back. Off keeps Nuvio's own backdrops unchanged.">Include in {shape} URL (Nuvio)</span>
+                  <span class="switch"><input type="checkbox" id="tog-backdrop-in-shape" onchange="build()"><span class="switch-track"></span></span>
+                </label>
+              </div>
+              <div class="field">
+                <button type="button" class="btn-search" id="copy-backdrop-btn" onclick="copyBackdropUrl()" style="width:100%;">Copy /backdrop URL (AIOMetadata)</button>
+              </div>
+            </div>
+            <div class="landscape-only">
               <div class="field landscape-art-source-field" hidden>
                 <label class="field-label" data-tip="Where film backdrops come from. Anime films follow the Anime Source. Fanart backgrounds are clean art, so Textless gets the most liked one; with Original, Fanart gives a thumb in your logo language, which carries the title. TVDB backdrops with no language are clean art, so Textless gets the best of those; with Original, TVDB gives a backdrop in your logo language. Cinemeta is the background Stremio shows, always clean art, so it's offered with Textless + Logo only. Titles the source has nothing for keep their TMDB backdrop.">Movie Source</label>
                 <select id="cfg-landscape-art-source-movie" onchange="build(); queuePreviewReload()">
@@ -5246,47 +5293,103 @@ function openFallbackGallery() {
   window.open(url, '_blank', 'noopener');
 }
 
-// Resolution choices follow the active preview shape and its independent
-// server-side cap. The same selection is serialized as resolution= for either.
-let _lastResolutionShape = null;
+// Portrait and landscape card resolution pickers are independent controls,
+// each hidden until the operator raises its cap above the default canvas
+// (500 for portrait, 1000 for landscape).
 function updateResolutionAvailability() {
-  const field = document.getElementById('resolution-field');
-  const sel = document.getElementById('cfg-resolution');
-  if (!field || !sel || !serverCapsLoaded) return;
-  const landscape = c('tog-landscape');
-  const widths = landscape ? [500, 780, 1280, 1500, 1920, 2560, 3000, 3840]
-                           : [500, 780, 1000, 1500, 2000];
-  const max = Number(landscape ? serverCaps.max_landscape_resolution
-                               : serverCaps.max_poster_resolution) || 500;
-  const defaultWidth = landscape ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
-  const allowed = widths.filter(width => width <= max);
-  let previous = sel.value || String(defaultWidth);
-  const shape = landscape ? 'landscape' : 'portrait';
-  if (_lastResolutionShape && _lastResolutionShape !== shape) {
-    const oldDefault = _lastResolutionShape === 'landscape'
-      ? (Number(serverCaps.default_landscape_width) || 1280) : 500;
-    if (Number(previous) === oldDefault) previous = String(defaultWidth);
+  if (!serverCapsLoaded) return;
+  let changed = false;
+  for (const [fieldId, selId, labelId, capKey, defVal, shapeName] of [
+    ['resolution-field', 'cfg-resolution', 'resolution-label', 'max_poster_resolution', 500, 'Portrait'],
+    ['landscape-resolution-field', 'cfg-landscape-resolution', 'landscape-resolution-label', 'max_landscape_resolution', 1000, 'Landscape'],
+  ]) {
+    const field = document.getElementById(fieldId);
+    const sel   = document.getElementById(selId);
+    if (!field || !sel) continue;
+    const max = Number(serverCaps[capKey]) || defVal;
+    field.hidden = max <= defVal;
+    document.getElementById(labelId)?.setAttribute('data-tip',
+      `${shapeName} card size. Larger artwork looks sharper on big screens but takes longer to render and download. `
+      + (serverCaps.preview_at_resolution ? 'The preview renders at this size.'
+                                          : `The preview always renders at ${defVal} wide.`));
+    let best = String(defVal);
+    for (const opt of sel.options) {
+      const allowed = Number(opt.value) <= max;
+      opt.hidden = opt.disabled = !allowed;
+      if (allowed && Number(opt.value) <= Number(sel.value)) best = opt.value;
+    }
+    if (sel.value !== best) { sel.value = best; changed = true; }
   }
-  _lastResolutionShape = shape;
-  sel.replaceChildren(...allowed.map(width => {
-    const opt = document.createElement('option');
-    opt.value = String(width);
-    opt.textContent = landscape
-      ? `${width} × ${Math.round(width * 9 / 16)}${width === defaultWidth ? ' (default)' : ''}`
-      : `${width} × ${Math.round(width * 3 / 2)}${width === defaultWidth ? ' (default)' : ''}`;
-    return opt;
-  }));
-  const selected = allowed.includes(Number(previous)) ? Number(previous)
-    : (allowed.filter(width => width <= Number(previous)).at(-1) ?? Math.max(...allowed));
-  sel.value = String(selected);
-  // Keep the selector visible in both preview shapes, even when the
-  // instance permits only its default 500px poster width.
-  field.hidden = false;
-  document.getElementById('resolution-label')?.setAttribute('data-tip',
-    `${landscape ? 'Landscape' : 'Portrait'} output width. Larger artwork takes longer to render and download. `
-    + (serverCaps.preview_at_resolution ? 'The preview renders at this size.'
-                                        : 'The preview always renders at 500 wide.'));
-  if (String(selected) !== previous) build();
+  if (changed) build();
+}
+
+function updateBackdropAvailability() {
+  const section = document.getElementById('backdrop-config-section');
+  const delSel  = document.getElementById('cfg-backdrop-delivery');
+  const resField = document.getElementById('backdrop-resolution-field');
+  const resSel  = document.getElementById('cfg-backdrop-resolution');
+  if (!section || !delSel || !resSel || !serverCapsLoaded) return;
+  const mode = serverCaps.backdrop_mode || 'off';
+  section.hidden = mode === 'off';
+  if (mode === 'off') return;
+  const capRaw = String(serverCaps.max_backdrop_resolution || '1920').toLowerCase();
+  const capNum = capRaw === 'original' ? Infinity : (Number(capRaw) || 1920);
+  const isProxy = mode === 'proxy';
+  for (const opt of delSel.options) {
+    const ok = opt.value === 'redirect'
+      || (isProxy && opt.value === 'resized')
+      || (isProxy && opt.value === 'original' && capRaw === 'original');
+    opt.hidden = opt.disabled = !ok;
+  }
+  if (delSel.selectedOptions[0]?.disabled) delSel.value = 'redirect';
+  const delivery = delSel.value;
+  if (resField) resField.hidden = delivery === 'original';
+  let best = delivery === 'resized' ? String(Math.min(1920, capNum)) : 'original';
+  for (const opt of resSel.options) {
+    let ok;
+    if (delivery === 'redirect') {
+      ok = opt.value === 'original' || opt.value === '1280';
+    } else {
+      ok = opt.value === 'original' ? capRaw === 'original' : Number(opt.value) <= capNum;
+    }
+    opt.hidden = opt.disabled = !ok;
+    if (ok && opt.value === resSel.value) best = opt.value;
+  }
+  if (resSel.selectedOptions[0]?.disabled) resSel.value = best;
+}
+
+function buildBackdropUrl() {
+  const domain = (vEl('cfg-domain') || window.location.origin).replace(/\/$/, '');
+  const p = new URLSearchParams();
+  const ak = vEl('cfg-access-key');
+  if (ak) p.set('access_key', ak);
+  const tk = vEl('cfg-tmdb-key');
+  if (tk) p.set('tmdb_key', tk);
+  const delivery = vEl('cfg-backdrop-delivery') || 'redirect';
+  p.set('delivery', delivery);
+  const res = vEl('cfg-backdrop-resolution') || 'original';
+  if (delivery !== 'original' && res && res !== 'original') p.set('resolution', res);
+  const art = vEl('cfg-landscape-art') || 'textless';
+  if (art !== 'textless') p.set('art', art);
+  const lang = vEl('cfg-language') || 'en';
+  if (lang && lang !== 'en') p.set('lang', lang);
+  for (const kind of POSTER_SOURCE_KINDS) {
+    const src = vEl(`cfg-landscape-art-source-${kind}`);
+    if (src && src !== 'tmdb') p.set(`landscape_art_source_${kind}`, src);
+  }
+  if (serverCaps.random_posters && vEl('cfg-landscape-poster-pick') === 'random') p.set('pick', 'random');
+  if (serverCaps.anime_sources && vEl('cfg-landscape-anime-provider-art') === 'kitsu') p.set('anime_provider_art', 'kitsu');
+  const idPart = 'tmdb_id={tmdb_id?}&imdb_id={imdb_id?}&stremio_id={id}&type={type}';
+  const rest = p.toString();
+  return `${domain}/backdrop?${idPart}${rest ? '&' + rest : ''}`;
+}
+
+function copyBackdropUrl() {
+  const url = buildBackdropUrl();
+  navigator.clipboard?.writeText(url).then(
+    () => setStatus('Copied /backdrop URL for AIOMetadata Background URL Pattern.', 'ok'),
+    () => prompt('Copy this /backdrop URL:', url),
+  );
 }
 
 // The operator's own label fonts (dashboard Fonts) at the foot of the Font
@@ -5335,6 +5438,7 @@ async function fetchServerCaps() {
     updateExternalLink();   // the artwork edit link waits on the caps
     updateImdbSourceAvailability();
     updateResolutionAvailability();
+    updateBackdropAvailability();
     syncCustomFonts(Array.isArray(serverCaps.custom_fonts) ? serverCaps.custom_fonts : []);
     const _sourceReset = updateArtSourceOptions();
     document.getElementById('poster-pick-field').hidden = !serverCaps.random_posters;
@@ -7909,12 +8013,20 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
     // Only meaningful with a tinted band — there is nothing to link otherwise.
     if (['tog-vignette-color-top', 'tog-vignette-color-bottom'].some(id => lShared[id] === true || lShared[id] === 'true'))
       params.set('landscape_color_link', vEl('cfg-landscape-color-link') || 'off');
+    const _lres = vEl('cfg-landscape-resolution');
+    if (_lres && _lres !== '1000') params.set('landscape_resolution', _lres);
   }
-  // Portrait only (the server ignores it for landscape), and left out at the
-  // default so existing URLs and cache keys are unchanged.
+  // Portrait only (landscape has its own landscape_resolution), and left out
+  // at the default so existing URLs and cache keys are unchanged.
   const _res = vEl('cfg-resolution');
-  const _defaultResolution = landscape ? String(serverCaps.default_landscape_width || 1280) : '500';
-  if (_res && _res !== _defaultResolution && (emitAll || landscape)) params.set('resolution', _res);
+  if (_res && _res !== '500' && emitAll) params.set('resolution', _res);
+  if (c('tog-backdrop-in-shape') && (full || dualShape)
+      && (!serverCapsLoaded || (serverCaps.backdrop_mode && serverCaps.backdrop_mode !== 'off'))) {
+    const _bdDel = vEl('cfg-backdrop-delivery') || 'redirect';
+    params.set('backdrop_delivery', _bdDel);
+    const _bdRes = vEl('cfg-backdrop-resolution') || 'original';
+    if (_bdDel !== 'original' && _bdRes && _bdRes !== 'original') params.set('backdrop_resolution', _bdRes);
+  }
   params.set('fallback_to_imdb', c('tog-fallback-imdb') ? 'true' : 'false');
   params.set('imdb_rating_source', vEl('cfg-imdb-rating-source') || 'mdblist');
   params.set('tmdb_rating_source', vEl('cfg-tmdb-rating-source') || 'mdblist');
@@ -8020,8 +8132,6 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
   }
   params.set('logo_language',         logoLanguage);
   params.set('logo_priority',         vEl('cfg-logo-priority') || 'native_original');
-  const _artworkDelivery = vEl('cfg-artwork-delivery') || 'processed';
-  if (_artworkDelivery !== 'processed') params.set('artwork_delivery', _artworkDelivery);
   {
     // Only emit the secondary language when the priority lists Custom, so
     // unrelated URLs stay clean and cache keys don't needlessly diverge.
@@ -8372,8 +8482,9 @@ function buildPreviewUrl() {
   if (serverCaps.preview_at_resolution) return shortenUrl(url);
   try {
     const u = new URL(url);
-    if (!u.searchParams.has('resolution')) return shortenUrl(url);
+    if (!u.searchParams.has('resolution') && !u.searchParams.has('landscape_resolution')) return shortenUrl(url);
     u.searchParams.delete('resolution');
+    u.searchParams.delete('landscape_resolution');
     return shortenUrl(u.toString());
   } catch { return shortenUrl(url); }
 }
@@ -8477,7 +8588,8 @@ const COPY_TEMPLATE_SHARE = { id: 'share', name: 'Share settings', ...COPY_SHAPE
 const SHARE_ORIGIN = 'https://postersplus.cc';
 const SHARE_LEGACY_ORIGIN = 'https://share.postersplus.invalid';
 const _SHARE_DROP  = ['tmdb_id', 'imdb_id', 'stremio_id', 'type', 'access_key', 'tmdb_key',
-                      'mdblist_key', 'logo_language', 'primary_client', 'resolution'];
+                      'mdblist_key', 'logo_language', 'primary_client', 'resolution',
+                      'landscape_resolution', 'backdrop_delivery', 'backdrop_resolution'];
 
 function shareOrigin() {
   try {
@@ -9066,7 +9178,7 @@ function flashButton(btn, text, ms = 1600) {
 function resetDefaults() {
   // Core Config is preserved across a Reset: API keys, language and the
   // searched title / selection (domain is server-derived, not user-set here).
-  const preserve = new Set(['cfg-tmdb-key','cfg-mdblist-key','cfg-access-key','cfg-domain','cfg-search-query','cfg-language','cfg-primary-client','cfg-resolution']);
+  const preserve = new Set(['cfg-tmdb-key','cfg-mdblist-key','cfg-access-key','cfg-domain','cfg-search-query','cfg-language','cfg-primary-client','cfg-resolution','cfg-landscape-resolution','cfg-backdrop-delivery','cfg-backdrop-resolution','tog-backdrop-in-shape']);
   // Drop any persisted settings so a later reload starts from the reset state.
   try { localStorage.removeItem(SETTINGS_KEY); } catch (e) {}
   // Reset both cfg-* (inputs / selects) AND tog-* (toggle checkboxes).  The
@@ -11161,12 +11273,13 @@ const _LANDSCAPE_ONLY_CONTROLS = ['cfg-landscape-art', ...LANDSCAPE_SOURCE_IDS, 
                                   'tog-landscape-rating-badges', 'tog-landscape-rating-badges-own',
                                   'cfg-landscape-rating-badges', 'cfg-landscape-rating-badge-kinds',
                                   'tog-landscape-poster-crop',
-                                  'cfg-landscape-rating-mode'];
+                                  'cfg-landscape-rating-mode', 'cfg-landscape-resolution'];
 // Everything both shapes read, or that a preset never carries (identity and
 // keys — settingsOnly leaves them alone in any case).
 const _BOTH_SHAPES_CONTROLS = new Set([
   ..._SHAPE_SHARED, ..._LANDSCAPE_ONLY_CONTROLS, 'tog-landscape',
-  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority', 'cfg-artwork-delivery',
+  'cfg-language', 'cfg-language-secondary', 'cfg-logo-priority',
+  'cfg-backdrop-delivery', 'cfg-backdrop-resolution', 'tog-backdrop-in-shape',
   'tog-fallback-imdb', 'cfg-imdb-rating-source', 'cfg-tmdb-rating-source',
   'tog-release-cinema-only', 'tog-release-dates', 'tog-airing-dates', 'tog-anime-weights',
   'tog-hide-unreleased-rating', 'cfg-label-font', 'cfg-original-labels',
@@ -11534,9 +11647,6 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
   }
   if (p.has('logo_language_secondary')) _setEl('cfg-language-secondary', p.get('logo_language_secondary'));
   buildLogoPriorityList();
-  _setEl('cfg-artwork-delivery',
-         ['original', 'original_resized', 'redirect'].includes((p.get('artwork_delivery') || '').toLowerCase())
-           ? p.get('artwork_delivery').toLowerCase() : 'processed');
   if (p.has('fallback_bg_style')) _setEl('cfg-fallback-bg-style', p.get('fallback_bg_style'));
   if (p.has('top_gradient')) {
     // Accept legacy boolean values from pre-v1.0.4 URLs
@@ -11583,7 +11693,19 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
   if (p.has('resolution') || !(preserveClientInsets || share)) {
     const r = (p.get('resolution') || '').trim().toLowerCase();
     const w = { high: '780', hd: '780' }[r] || r;
-    _setEl('cfg-resolution', /^\d+$/.test(w) ? w : '500');
+    _setEl('cfg-resolution', ['780', '1000', '1500', '2000'].includes(w) ? w : '500');
+  }
+  if (p.has('landscape_resolution') || !(preserveClientInsets || share)) {
+    const lr = (p.get('landscape_resolution') || '').trim();
+    _setEl('cfg-landscape-resolution', ['1280', '1500', '1920', '2560', '3000', '3840'].includes(lr) ? lr : '1000');
+  }
+  if (p.has('backdrop_delivery') || !(preserveClientInsets || share)) {
+    const bd = (p.get('backdrop_delivery') || '').trim().toLowerCase();
+    const hasBd = ['redirect', 'original', 'resized'].includes(bd);
+    _setEl('tog-backdrop-in-shape', hasBd);
+    if (hasBd) _setEl('cfg-backdrop-delivery', bd);
+    const br = (p.get('backdrop_resolution') || '').trim().toLowerCase();
+    _setEl('cfg-backdrop-resolution', ['1280', '1920', '2560', '3840'].includes(br) ? br : 'original');
   }
   // shape is seeded from the server defaults above, so an ordinary URL without
   // it lands on portrait.  A preset carries no shape and is not a reason to

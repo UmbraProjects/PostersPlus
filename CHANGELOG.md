@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Full-screen backdrops (`/backdrop`) & configurable landscape resolution
+
+- New `/backdrop` endpoint (plus opt-in `shape=backdrop` delegation via
+  `backdrop_delivery=` for Nuvio `{shape}` URLs) serves clean 16:9 hero artwork
+  without overlays, ratings, OCR, or quality lookups, reusing PostersPlus's
+  backdrop sources, anime season art, and operator overrides.
+- New `BACKDROP_MODE` (`off` | `redirect` | `proxy`, default `off`) and
+  `MAX_BACKDROP_RESOLUTION` (`1280` | `1920` | `2560` | `3840` | `original`,
+  default `1920`) settings in **Access & serving**. `redirect` sends a 302
+  straight to provider art with zero disk cache or image bandwidth; `proxy`
+  also allows serving downscaled or original bytes (resized off the event loop).
+- New `MAX_LANDSCAPE_RESOLUTION` (default `1000`, up to `3840`) and per-shape
+  `landscape_resolution` (`_res`) URL parameter let landscape cards render
+  larger than `1000×563` without affecting portrait `resolution=` or existing
+  defaults/caches, with landscape badge padding and shadows scaled to match.
+
 ### Custom rating sources
 
 - New `CUSTOM_RATING_SOURCES` (Ratings): rating sources of the operator's

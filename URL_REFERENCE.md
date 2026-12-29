@@ -104,65 +104,45 @@ The configurator previews both shapes: the landscape button in the preview heade
 
 Landscape renders skip stream-quality fetching unless their Graphic Badges show a quality badge.
 
-### Artwork delivery
+### Full-screen backdrops (`/backdrop`)
 
-`artwork_delivery=processed|original|original_resized|redirect` controls how the selected poster or backdrop is returned (default: `processed`).
+`/backdrop` serves clean, full-screen 16:9 hero artwork with no overlays, ratings, badges, OCR, or quality lookups — reusing PostersPlus's backdrop source selection (TMDB, Fanart, TVDB, Cinemeta), anime season art, and operator overrides. It is disabled by default (`BACKDROP_MODE=off`) so public instances do not incur backdrop traffic or cache storage unless opted in.
 
-- `processed` keeps the normal PostersPlus pipeline, including resizing, logo composition, badges and other overlays.
-- `original` returns the selected source image bytes unchanged, without resizing, cropping, overlays or image re-encoding.
-- `original_resized` returns the selected source artwork without overlays or cropping, downscaled when necessary to the width selected by `resolution` (or the shape default). It preserves the source aspect ratio and never upscales.
-- `redirect` returns an HTTP 302 redirect to TMDB's original-size image URL when the selected artwork is hosted by TMDB. **Redirect only works for TMDB artwork.** If the selected artwork comes from another provider or is operator-uploaded, PostersPlus falls back to `original` and serves those source bytes itself.
-
-All direct-delivery modes bypass the rating, badge, logo-composition and text-detection rendering work. Redirect always uses TMDB original-size artwork; `resolution` does not affect a redirect. If no source artwork is available and PostersPlus must draw its fallback canvas, the normal processed pipeline is used.
+- `delivery=redirect|resized|original` (default `redirect`, or `resized` when `resolution=` is passed under `BACKDROP_MODE=proxy`):
+  - `redirect`: HTTP 302 to TMDB (`w1280` when `resolution=1280`, else `original`) or the provider's HTTPS image URL — zero disk cache and zero image bandwidth. Operator-uploaded `custom:` files serve directly from local disk.
+  - `resized` (requires `BACKDROP_MODE=proxy`): downscales the selected backdrop to `resolution` (preserving aspect ratio and EXIF orientation, never upscaling), clamped to `MAX_BACKDROP_RESOLUTION`.
+  - `original` (requires `BACKDROP_MODE=proxy`): serves unresized source bytes when `MAX_BACKDROP_RESOLUTION=original`, otherwise downscales to `MAX_BACKDROP_RESOLUTION`.
+- `resolution=1280|1920|2560|3840|original` sets the target width (also accepted as `width=`).
+- `art=textless|original` (default `textless`), `source=tmdb|fanart|tvdb|cinemeta` (or `landscape_art_source_{movie|tv|anime}`), `pick=top|random`, `lang=` / `logo_language=`, `anime_provider_art=kitsu`, and `debug=1` are supported alongside standard title identity params (`tmdb_id`, `imdb_id`, `stremio_id`, `anilist_id`, `kitsu_id`, `mal_id`, `type`, `access_key`, `tmdb_key`).
+- **Nuvio `{shape}` delegation**: on `/poster`, `shape=backdrop` normally returns `400` so Nuvio keeps the addon's own backdrop art. When `BACKDROP_MODE` is enabled and the URL opts in with `backdrop_delivery=redirect|resized|original` (short `bdl`, optional `backdrop_resolution` / `bres`), `/poster?shape=backdrop` delegates directly to `/backdrop`.
 
 ### Poster resolution
 
-`resolution` controls the output width of both portrait and landscape posters. The output height is calculated automatically to preserve the aspect ratio.
+Portrait and landscape poster cards have independent resolution parameters so a single `shape={shape}` URL can configure both without colliding:
 
-**Portrait posters** are always 2:3:
+- **Portrait posters** (`resolution=`, short `res=`), always 2:3, capped by `MAX_POSTER_RESOLUTION` (default `500`):
 
 | Resolution | Output dimensions | Artwork source |
 |---|---:|---|
 | `500` (default) | 500×750 | TMDB `w500` |
-| `780` | 780×1170 | TMDB `w780` |
+| `780` (`high`, `hd`) | 780×1170 | TMDB `w780` |
 | `1000` | 1000×1500 | Original artwork |
 | `1500` | 1500×2250 | Original artwork |
 | `2000` | 2000×3000 | Original artwork |
 
-**Landscape posters** are always 16:9:
+- **Landscape posters** (`landscape_resolution=`, short `_res=`), always 16:9, capped by `MAX_LANDSCAPE_RESOLUTION` (default `1000`):
 
-| Resolution | Output dimensions |
-|---|---:|
-| `500` | 500×281 |
-| `780` | 780×439 |
-| `1280` | 1280×720 |
-| `1500` | 1500×844 |
-| `1920` | 1920×1080 |
-| `2560` | 2560×1440 |
-| `3000` | 3000×1688 |
-| `3840` | 3840×2160 |
+| Resolution | Output dimensions | Artwork source |
+|---|---:|---|
+| `1000` (default) | 1000×563 | TMDB `w1280` |
+| `1280` | 1280×720 | TMDB `w1280` |
+| `1500` | 1500×844 | Original artwork |
+| `1920` | 1920×1080 | Original artwork |
+| `2560` | 2560×1440 | Original artwork |
+| `3000` | 3000×1688 | Original artwork |
+| `3840` | 3840×2160 | Original artwork |
 
-Landscape resolutions above `1280` use TMDB's original backdrop artwork when available. Smaller resolutions use the `w1280` artwork. If the available source artwork is smaller than the requested output, it is upscaled; requesting a 4K output does not guarantee native 4K source artwork.
-
-For example, append `&resolution=3840` to a landscape poster URL to request a 3840×2160 output:
-
-```
-https://yourdomain.com/poster?tmdb_id=550&type=movie&shape=landscape&resolution=3840
-```
-
-The server enforces two independent limits:
-- **Maximum poster resolution** controls the maximum width of portrait posters.
-- **Maximum landscape resolution** controls the maximum width of landscape posters.
-
-These limits are configured separately in Admin Settings. A requested resolution above the applicable limit is clamped to that limit.
-
-The configurator’s Resolution picker is in the Artwork section. Its options switch with the preview shape and are limited by the corresponding server cap. Selecting a non-default width automatically adds `resolution=WIDTH` to generated URLs for either shape.
-
-If `resolution` is omitted, portrait posters use the default 500px width, while landscape posters use the configured default landscape width.
-
-Higher resolutions require considerably more CPU time, memory and cache storage. Larger outputs are most useful when the client displays artwork at a correspondingly large physical size. A TV grid tile, for example, may not benefit visibly from a 4K image if the client scales it down.
-
-Each resolution is cached separately, so requesting a different resolution generates and caches a separate composite. Existing URLs without an explicit `resolution` parameter continue to use their respective defaults.
+Fixed-pixel overlays and shadows scale with the canvas on both shapes. Requests above the configured server cap clamp to the largest allowed size. Each resolution is cached separately, and URLs without an explicit resolution keep their existing defaults (`500×750` portrait, `1000×563` landscape) and cached composites.
 
 ### Art gain, fade curve, logo punch, shadow and fit
 
@@ -208,7 +188,8 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `anime_provider_art` | `apa` |
 | `anime_tv_weights` | `atw` |
 | `art_gain` | `ag` |
-| `artwork_delivery` | `ad` |
+| `backdrop_delivery` | `bdl` |
+| `backdrop_resolution` | `bres` |
 | `badge_anchor_x` | `bax` |
 | `badge_anchor_y` | `bay` |
 | `badge_cert_country` | `bcc` |
@@ -323,6 +304,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_rating_badges` | `_rb` |
 | `landscape_rating_mode` | `_rmo` |
 | `landscape_rating_separator` | `_rs` |
+| `landscape_resolution` | `_res` |
 | `landscape_sash_mode` | `_sm` |
 | `landscape_sash_priority` | `_sp` |
 | `landscape_sash_text_color` | `_stc` |
