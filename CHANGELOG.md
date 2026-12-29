@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Quality badges for anime series without an IMDb id
+
+- AIOStreams and scraper lookups ask for `kitsu:<id>:<episode>`, without the
+  season that made AIOStreams reject them.
+
 ### Bar + Star rating separator
 
 - **Bar + Star** (`pip_star`) is a Rating Separator on both shapes: a bar

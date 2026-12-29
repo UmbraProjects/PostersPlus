@@ -12,6 +12,7 @@ import pxscale
 from pxscale import fixed
 from PIL import Image, ImageDraw, ImageFont
 
+import anime
 import config as _cfg
 from awards import FETCH_FAILED, _FetchFailed
 from cache import set_cached_quality
@@ -165,6 +166,13 @@ def parse_quality(quality_param: str) -> list[str]:
 # Fetch
 # ---------------------------------------------------------------------------
 
+def _episode_stream_id(title_id: str, season: int, episode: int) -> str:
+    """The Stremio stream id of an episode; an anime id already names one season."""
+    if title_id.partition(":")[0] in anime.ID_NAMESPACES:
+        return f"{title_id}:{episode}"
+    return f"{title_id}:{season}:{episode}"
+
+
 async def fetch_quality_from_aiostreams(
     client: httpx.AsyncClient,
     imdb_id: str,
@@ -187,7 +195,7 @@ async def fetch_quality_from_aiostreams(
         return []
 
     if media_type in ("tv", "series"):
-        aio_id   = f"{imdb_id}:{season}:{episode}"
+        aio_id   = _episode_stream_id(imdb_id, season, episode)
         aio_type = "series"
     else:
         aio_id   = imdb_id
@@ -358,7 +366,7 @@ async def fetch_quality_from_scraper(
     is_series = media_type in ("tv", "series")
     if is_series:
         stream_type = "series"
-        stream_id   = f"{imdb_id}:{season}:{episode}"
+        stream_id   = _episode_stream_id(imdb_id, season, episode)
     else:
         stream_type = "movie"
         stream_id   = imdb_id
