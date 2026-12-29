@@ -11,7 +11,7 @@ class EpisodeStreamIdTests(unittest.TestCase):
         self.assertEqual(quality._episode_stream_id("tt0903747", 2, 5), "tt0903747:2:5")
 
     def test_an_anime_id_carries_only_the_episode(self):
-        for title_id in ("kitsu:7442", "anilist:16498", "mal:16498"):
+        for title_id in ("kitsu:7442", "Kitsu:7442", "anilist:16498", "mal:16498"):
             with self.subTest(title_id=title_id):
                 self.assertEqual(quality._episode_stream_id(title_id, 2, 5), f"{title_id}:5")
 

@@ -114,6 +114,7 @@ class ReadingTests(unittest.TestCase):
         import config
         sources = set(config.MOVIE_WEIGHTS) | set(config.TV_WEIGHTS)
         sources |= set(config.ANIME_MOVIE_SOURCES) | set(config.ANIME_TV_SOURCES)
+        sources -= set(config.CUSTOM_RATING_SOURCES)
         self.assertEqual(sources - set(param_aliases.WEIGHT_SOURCES), set())
         codes = list(param_aliases.WEIGHT_SOURCES.values())
         self.assertEqual(len(codes), len(set(codes)))

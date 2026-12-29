@@ -302,6 +302,14 @@ class WiringTests(unittest.TestCase):
             ["critics"], {"critics": 0.5, "imdb": 0.5}, {"critics": 1.0}, "critics,imdb",
             76.0, 78, "7.6", "7.6"])
 
+    def test_hidden_ratings_do_not_request_custom_weighted_sources(self):
+        import main
+        self.assertFalse(main._shows_rating_score(main.build_request_config({"hide_rating": "true"})))
+        self.assertFalse(main._shows_rating_score(main.build_request_config({"rating_display_mode": "0"})))
+        self.assertFalse(main._shows_rating_score(main.build_request_config({"shape": "landscape", "hide_rating": "true"})))
+        self.assertTrue(main._shows_rating_score(main.build_request_config({"rating_display_mode": "1"})))
+        self.assertTrue(main._shows_rating_score(main.build_request_config({"shape": "landscape"})))
+
 
 if __name__ == "__main__":
     unittest.main()

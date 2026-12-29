@@ -5744,7 +5744,7 @@ function buildWeightSection(containerId, sources, defaults) {
         <input type="range" min="0" max="1" step="0.01" value="${def}"
           data-src="${src}" data-container="${containerId}"
           oninput="updateWeightRange(this,'rv-${containerId}-${src}'); updateWeightSum('${containerId}'); build(); queuePreviewReload()"
-          style="flex:1;">
+          style="flex:1;--pct:${(def * 100).toFixed(1)}%;">
         <span class="range-val" id="rv-${containerId}-${src}">${Math.round(def * 100)}%</span>
       </div>`;
   }).join('');

@@ -168,7 +168,7 @@ def parse_quality(quality_param: str) -> list[str]:
 
 def _episode_stream_id(title_id: str, season: int, episode: int) -> str:
     """The Stremio stream id of an episode; an anime id already names one season."""
-    if title_id.partition(":")[0] in anime.ID_NAMESPACES:
+    if title_id.partition(":")[0].lower() in anime.ID_NAMESPACES:
         return f"{title_id}:{episode}"
     return f"{title_id}:{season}:{episode}"
 

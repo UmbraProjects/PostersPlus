@@ -1409,6 +1409,13 @@ def _shows_rating_badges(rcfg: "RequestConfig") -> bool:
     return rcfg.rating_display_mode in (2, 3, 4)
 
 
+def _shows_rating_score(rcfg: "RequestConfig") -> bool:
+    """Whether this render draws the weighted score (or may fall back to it)."""
+    if rcfg.hide_rating:
+        return False
+    return rcfg.shape == "landscape" or rcfg.rating_display_mode != 0
+
+
 def _anime_sources_wanted(rcfg: "RequestConfig", weight_sets) -> set[str]:
     """The AniList / Kitsu / MyAnimeList scores this request has a use for: a
     badge that shows one, or a weight set that counts one.  Nothing else
@@ -11790,7 +11797,7 @@ async def get_poster(
         _kind = ("s" if _series else "f") if is_anime or is_anime_rated(ratings) else "t" if _series else "m"
         sources = custom_ratings.wanted(_cfg.CUSTOM_RATING_SOURCES, rating_badges.for_kind(
             rcfg.rating_badges, rcfg.rating_badge_kinds, _kind) if _shows_rating_badges(rcfg) else "",
-            _weights_for(ratings))
+            _weights_for(ratings) if _shows_rating_score(rcfg) else None)
         ratings, missing = await custom_ratings.merge(
             client, ratings, sources, media_type=type, imdb_id=effective_imdb_id,
             tmdb_id=tmdb_id if has_tmdb_id else None, title=title, year=release_year)
