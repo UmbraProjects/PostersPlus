@@ -11164,6 +11164,20 @@ async def get_poster(
         raise HTTPException(status_code=403, detail="Unauthorized, your access key is not valid for this instance.")
 
     _check_type(type)
+    # Opt-in Nuvio "{shape}" backdrop delegation: when a client sends
+    # shape=backdrop AND opted in with backdrop_delivery= (and this instance
+    # allows backdrops), hand off straight to /backdrop before any poster
+    # cache, rating, quality or render work starts.  Without opt-in (or when
+    # BACKDROP_MODE=off), _normalise_shape refuses "backdrop" with 400 so
+    # Nuvio keeps the addon's own backdrop art.
+    if (shape or "").strip().lower() == "backdrop":
+        _bd_delivery = (request.query_params.get("backdrop_delivery") or "").strip().lower()
+        if _cfg.BACKDROP_MODE != "off" and _bd_delivery in ("redirect", "original", "resized"):
+            return await get_backdrop(
+                request,
+                delivery_override=_bd_delivery,
+                resolution_override=request.query_params.get("backdrop_resolution"),
+            )
     # Refused here rather than inside build_request_config so a square request
     # costs nothing: it is answered before any id resolution or metadata fetch.
     shape = _normalise_shape(shape)
@@ -14288,19 +14302,392 @@ def _poster_query_kwargs(query) -> dict:
 
 
 def _artwork_media_type(path: str, content: bytes) -> str:
-    """Use the path extension when present, otherwise detect the image bytes.
-
-    Operator-uploaded artwork uses an opaque custom: identifier with no file
-    extension, so guessing from the URL alone can mislabel PNG/WebP bytes.
-    """
-    media_type = mimetypes.guess_type(urlsplit(path).path)[0]
-    if media_type:
-        return media_type
+    """Detect the MIME type from the image bytes first, falling back to an
+    image/* path extension when Pillow cannot identify the container."""
     try:
         with Image.open(io.BytesIO(content)) as image:
-            return Image.MIME.get(image.format, "application/octet-stream")
+            mime = Image.MIME.get(image.format)
+            if mime:
+                return mime
     except Exception:
-        return "application/octet-stream"
+        pass
+    media_type = mimetypes.guess_type(urlsplit(path).path)[0]
+    if media_type and media_type.startswith("image/"):
+        return media_type
+    return "application/octet-stream"
+
+
+def _parse_backdrop_resolution(raw: str | None) -> int | None:
+    """Parse a /backdrop resolution width (BACKDROP_WIDTHS) or None for original."""
+    text = (raw or "").strip().lower()
+    if not text or text == "original":
+        return None
+    if text.isascii() and text.isdigit() and len(text) <= 6:
+        val = int(text)
+        if val in BACKDROP_WIDTHS:
+            return val
+    return None
+
+
+def _effective_backdrop_plan(
+    delivery_raw: str | None,
+    resolution_raw: str | None,
+) -> tuple[str, int | None]:
+    """Return ``(delivery, max_width)`` clamped to BACKDROP_MODE and
+    MAX_BACKDROP_RESOLUTION.  Callers must check BACKDROP_MODE != 'off' first."""
+    requested_w = _parse_backdrop_resolution(resolution_raw)
+    if _cfg.BACKDROP_MODE != "proxy":
+        return "redirect", requested_w
+
+    raw_d = (delivery_raw or "").strip().lower()
+    if raw_d in ("redirect", "original", "resized"):
+        delivery = raw_d
+    elif requested_w is not None:
+        delivery = "resized"
+    else:
+        delivery = "redirect"
+
+    if delivery == "redirect":
+        return "redirect", requested_w
+
+    cap_raw = (_cfg.MAX_BACKDROP_RESOLUTION or "1920").strip().lower()
+    cap = None if cap_raw == "original" else int(cap_raw) if cap_raw.isdigit() else 1920
+
+    if delivery == "original":
+        return ("original", None) if cap is None else ("resized", cap)
+
+    # delivery == "resized"
+    if requested_w is not None:
+        target = requested_w if cap is None else min(requested_w, cap)
+    else:
+        target = cap or 1920
+    return "resized", target
+
+
+def _backdrop_redirect_url(path: str | None, max_width: int | None = None) -> str | None:
+    """Public redirect URL for a selected backdrop, or None for local custom: art."""
+    if not path or path.startswith("custom:"):
+        return None
+    tmdb_url = tmdb_original_art_url(
+        path, size="w1280" if (max_width and max_width <= 1280) else "original"
+    )
+    if tmdb_url:
+        return tmdb_url
+    parts = urlsplit(path)
+    if parts.scheme == "https" and parts.netloc:
+        return path
+    return None
+
+
+def _backdrop_cache_headers(*, etag: str | None = None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if etag:
+        headers["ETag"] = etag
+    if _cfg.DISABLE_COMPOSITE_CACHE:
+        headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        headers["Pragma"] = "no-cache"
+        return headers
+    if _cfg.CDN_CACHE_TTL_AUTO:
+        headers["Cache-Control"] = "public, max-age=86400"
+    elif _cfg.CDN_CACHE_TTL > 0:
+        headers["Cache-Control"] = f"public, max-age={min(_cfg.CDN_CACHE_TTL, 86400)}"
+    else:
+        headers["Cache-Control"] = "private, max-age=86400"
+    return headers
+
+
+async def get_backdrop(
+    request: Request,
+    *,
+    delivery_override: str | None = None,
+    resolution_override: str | None = None,
+):
+    """Serve a full-screen 16:9 title backdrop without overlays, ratings, OCR
+    or quality lookups.  Gated by BACKDROP_MODE (off / redirect / proxy) and
+    MAX_BACKDROP_RESOLUTION."""
+    q = request.query_params
+    access_key = q.get("access_key", "")
+    if not _key_ok(access_key):
+        raise HTTPException(status_code=403, detail="Unauthorized, your access key is not valid for this instance.")
+    if _cfg.BACKDROP_MODE == "off":
+        raise HTTPException(status_code=404, detail="Backdrop delivery is disabled on this instance.")
+
+    media_type_raw = q.get("type", "movie")
+    _check_type(media_type_raw)
+
+    tmdb_id = _normalise_optional_id(q.get("tmdb_id", ""), "tmdb_id")
+    imdb_id = _normalise_optional_id(q.get("imdb_id", ""), "imdb_id")
+    anilist_id = _normalise_optional_id(q.get("anilist_id", ""), "anilist_id")
+    kitsu_id = _normalise_optional_id(q.get("kitsu_id", ""), "kitsu_id")
+    mal_id = _normalise_optional_id(q.get("mal_id", ""), "mal_id")
+    stremio_id = _unwrap_stremio_id(_normalise_optional_id(q.get("stremio_id", ""), "stremio_id"))
+    tmdb_key = (q.get("tmdb_key") or "").strip()
+
+    if not imdb_id and stremio_id and _IMDB_ID_RE.match(stremio_id.strip()):
+        imdb_id = stremio_id.strip()
+    if not tmdb_id and stremio_id:
+        _tm = _TMDB_STREMIO_ID_RE.match(stremio_id.strip())
+        if _tm:
+            tmdb_id = _tm.group(1)
+
+    anime_namespace, anime_id = _resolve_anime_request(anilist_id, kitsu_id, stremio_id, mal_id)
+    if anime_namespace is None and not tmdb_id:
+        _km = await _imdb_id_as_anime(imdb_id, media_type_raw, tmdb_key)
+        if _km is not None:
+            anime_namespace, anime_id, imdb_id = "kitsu", _km, ""
+    is_anime = anime_namespace is not None
+    anime_key = anime.namespaced_id(anime_namespace, anime_id) if is_anime else ""
+    use_cinemeta = False
+    type = media_type_raw
+
+    if is_anime:
+        if not tmdb_id or not imdb_id:
+            _mapped = anime_ids.lookup(anime_namespace, anime_id, type)
+            if (_mapped is None or not _mapped.tmdb_id) and not tmdb_id and _HTTP_CLIENT is not None:
+                _found = await anime_resolve.resolve(
+                    _HTTP_CLIENT, anime_namespace, anime_id, type, _resolve_tmdb_key(tmdb_key)
+                )
+                if _found is not None:
+                    _mapped = anime_ids.MappedIds(
+                        _found.tmdb_id, (_mapped.imdb_id if _mapped else None) or _found.imdb_id
+                    )
+            if _mapped is not None:
+                tmdb_id = tmdb_id or _mapped.tmdb_id or ""
+                imdb_id = imdb_id or _mapped.imdb_id or ""
+        if imdb_id:
+            _check_imdb_id(imdb_id)
+        if tmdb_id:
+            _check_tmdb_id(tmdb_id)
+        has_tmdb_id = bool(tmdb_id)
+        if not tmdb_id:
+            tmdb_id = anime_key
+    else:
+        if tmdb_id:
+            _check_tmdb_id(tmdb_id)
+        if imdb_id:
+            _check_imdb_id(imdb_id)
+        if not tmdb_id and not imdb_id:
+            _tvdb_req_id = _parse_tvdb_stremio_id(stremio_id)
+            if _tvdb_req_id is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Missing required parameter: /backdrop needs tmdb_id or imdb_id (or a stremio_id).",
+                )
+            tmdb_id, type, use_cinemeta = await _resolve_tvdb_identity(
+                _tvdb_req_id, type, _resolve_tmdb_key(tmdb_key)
+            )
+        else:
+            tmdb_id, type, use_cinemeta, imdb_id, _ = await _settle_title_identity(
+                tmdb_id, imdb_id, type, _resolve_tmdb_key(tmdb_key)
+            )
+        has_tmdb_id = _TMDB_ID_RE.match(tmdb_id) is not None
+
+    if _HTTP_CLIENT is None:
+        raise HTTPException(status_code=503, detail="Service unavailable")
+    client = _HTTP_CLIENT
+    effective_tmdb_key = _resolve_tmdb_key(tmdb_key)
+
+    lang = _clean_language(q.get("lang") or q.get("logo_language"), _cfg.DEFAULT_LOGO_LANGUAGE) or _cfg.DEFAULT_LOGO_LANGUAGE or "en"
+    art_mode = (q.get("art") or q.get("landscape_art") or "textless").strip().lower()
+    if art_mode not in ("textless", "original"):
+        art_mode = "textless"
+    random_pick = (
+        (q.get("pick") or q.get("landscape_poster_pick") or "").strip().lower() == "random"
+        and _cfg.RANDOM_POSTERS
+    )
+    delivery, max_width = _effective_backdrop_plan(
+        delivery_override if delivery_override is not None else q.get("delivery"),
+        resolution_override if resolution_override is not None else (q.get("resolution") or q.get("width")),
+    )
+
+    try:
+        if is_anime:
+            _anime_meta, _logo_meta = await asyncio.gather(
+                anime.fetch_anime_metadata(client, anime_namespace, anime_id),
+                _coalesced_fetch_poster_metadata(
+                    client, tmdb_id, effective_tmdb_key, type, lang, ""
+                ) if (has_tmdb_id and effective_tmdb_key) else _resolved(None),
+                return_exceptions=True,
+            )
+            if isinstance(_anime_meta, BaseException):
+                _anime_meta = None
+            if isinstance(_logo_meta, BaseException):
+                _logo_meta = None
+            using_anime_art = _anime_meta is not None
+            if _anime_meta is None:
+                _anime_meta = _logo_meta if _logo_meta is not None else anime.empty_metadata(anime_namespace)
+            genre_ids, _, _, _, _, _, backdrop_path, tmdb_data = _anime_meta
+            if using_anime_art and _logo_meta is not None:
+                backdrop_path = _logo_meta[6]
+                tmdb_data = {
+                    **tmdb_data,
+                    "text_backdrop_path": _logo_meta[7].get("text_backdrop_path"),
+                    "poster_pools": _logo_meta[7].get("poster_pools"),
+                }
+                if not tmdb_data.get("imdb_id") and _logo_meta[7].get("imdb_id"):
+                    tmdb_data = {**tmdb_data, "imdb_id": _logo_meta[7]["imdb_id"]}
+        elif use_cinemeta:
+            _cm_meta = await cinemeta.fetch_cinemeta_metadata(client, imdb_id, type)
+            if _cm_meta is None:
+                _cm_meta = await tvdb.fetch_tvdb_metadata(
+                    client, media_type=type,
+                    tvdb_id_hint=_parse_tvdb_stremio_id(tmdb_id),
+                    imdb_id=imdb_id or None, language=lang,
+                )
+            if _cm_meta is None:
+                _cm_meta = cinemeta.empty_metadata()
+            genre_ids, _, _, _, _, _, backdrop_path, tmdb_data = _cm_meta
+            using_anime_art = False
+        else:
+            genre_ids, _, _, _, _, _, backdrop_path, tmdb_data = await _coalesced_fetch_poster_metadata(
+                client, tmdb_id, effective_tmdb_key, type, lang, ""
+            )
+            using_anime_art = False
+
+        effective_imdb_id = (imdb_id or "").strip() or tmdb_data.get("imdb_id") or None
+        _orig_lang = (tmdb_data.get("original_language") or "").strip().lower()
+        _is_anime_title = is_anime or (16 in genre_ids and _orig_lang == "ja")
+        _poster_lang_order = image_language_order(lang, tmdb_data.get("original_language"), "native_original")
+
+        # Pick source: explicit source= or landscape_art_source_{movie|tv|anime}
+        _offered = _offered_art_sources(cinemeta_has_art=art_mode != "original")
+        _kind_key = "anime" if _is_anime_title else ("movie" if type == "movie" else "tv")
+        _src_raw = (
+            q.get("source")
+            or q.get(f"landscape_art_source_{_kind_key}")
+            or q.get("landscape_art_source")
+            or "tmdb"
+        ).strip().lower()
+        if _src_raw == "fanart_anime":
+            _src_raw = "fanart" if _is_anime_title else "tmdb"
+        _bd_source = _src_raw if _offered.get(_src_raw) else "tmdb"
+
+        _ls_text_bd = tmdb_data.get("text_backdrop_path")
+        _bd_path = (_ls_text_bd or backdrop_path) if art_mode == "original" else (backdrop_path or _ls_text_bd)
+        if random_pick and _bd_path is not None:
+            _bd_path = _random_backdrop(tmdb_data, _bd_path, backdrop_path)
+
+        if _bd_source == "tvdb" and not use_cinemeta:
+            _tv_bg = await tvdb.tvdb_poster_url(
+                client, media_type=type, tmdb_id=tmdb_id if has_tmdb_id else None,
+                imdb_id=effective_imdb_id, kind="backgrounds",
+                languages=_poster_lang_order if art_mode == "original" else None,
+                random_top=random_pick,
+            )
+            if _tv_bg:
+                _bd_path = _tv_bg
+        elif _bd_source == "fanart" and has_tmdb_id and not use_cinemeta:
+            from fanart import fanart_background_url
+            _fa_bg = await fanart_background_url(
+                client, media_type=type, tmdb_id=tmdb_id, imdb_id=effective_imdb_id,
+                languages=_poster_lang_order if art_mode == "original" else None,
+                random_top=random_pick,
+            )
+            if _fa_bg:
+                _bd_path = _fa_bg
+        elif _bd_source == "cinemeta" and _cfg.CINEMETA_ENABLED and not use_cinemeta and effective_imdb_id:
+            _, _has_bg = await cinemeta.probe_art(client, effective_imdb_id)
+            if _has_bg:
+                _bd_path = cinemeta.background_url(effective_imdb_id)
+
+        _season_bg = None
+        if (_cfg.ANIME_SEASON_ART and is_anime and type != "movie"
+                and has_tmdb_id and not use_cinemeta):
+            _season_place = anime_ids.season_place(anime_namespace, anime_id)
+            if (_season_place is not None
+                    or anime_resolve.resolved_as_sequel(anime_namespace, anime_id, type)):
+                _season_bg = await anime_season.season_art(
+                    client, namespace=anime_namespace, anime_id=anime_id, tmdb_id=tmdb_id,
+                    place=_season_place, tmdb_key=effective_tmdb_key
+                )
+                if _season_bg:
+                    _bd_path = _season_bg
+
+        _apa = (q.get("anime_provider_art") or q.get("landscape_anime_provider_art") or "").strip().lower()
+        if (_apa == "kitsu" and anime_namespace in anime.NAMESPACES
+                and anime_id is not None and has_tmdb_id and not use_cinemeta and not _season_bg):
+            _kitsu_bg = await anime_season.kitsu_cover(
+                client, namespace=anime_namespace, anime_id=anime_id, tmdb_id=tmdb_id
+            )
+            if _kitsu_bg:
+                _bd_path = _kitsu_bg
+
+        # Operator landscape override (dashboard -> Artwork) still wins.
+        _title_art = art_overrides.for_title(type, tmdb_id) if has_tmdb_id else None
+        _bd_langs = (tmdb_data.get("poster_pools") or {}).get("backdrop_langs")
+        _ls_override = art_overrides.pick_landscape(
+            _title_art,
+            original=art_mode == "original",
+            language_order=_poster_lang_order,
+            has_language=lambda l: bool(_bd_langs) and l in _bd_langs,
+        )
+        if _ls_override is not None:
+            _bd_path = _ls_override.path
+
+        if _bd_path is None and _cfg.CINEMETA_ENABLED and not use_cinemeta and effective_imdb_id:
+            _, _has_bg = await cinemeta.probe_art(client, effective_imdb_id)
+            if _has_bg:
+                _bd_path = cinemeta.background_url(effective_imdb_id)
+        if _bd_path is None and using_anime_art and tmdb_data.get("anime_banner"):
+            _bd_path = tmdb_data["anime_banner"]
+
+        redirect_url = _backdrop_redirect_url(_bd_path, max_width)
+        if (q.get("debug") or "").strip() == "1":
+            return JSONResponse({
+                "tmdb_id": tmdb_id,
+                "imdb_id": effective_imdb_id,
+                "type": type,
+                "backdrop_mode": _cfg.BACKDROP_MODE,
+                "max_backdrop_resolution": _cfg.MAX_BACKDROP_RESOLUTION,
+                "delivery": delivery,
+                "max_width": max_width,
+                "source": _bd_source,
+                "art": art_mode,
+                "backdrop_path": _bd_path,
+                "redirect_url": redirect_url if delivery == "redirect" else None,
+            })
+
+        if not _bd_path:
+            raise HTTPException(status_code=404, detail="No backdrop available")
+
+        if delivery == "redirect" and redirect_url:
+            return RedirectResponse(
+                url=redirect_url,
+                status_code=302,
+                headers=_backdrop_cache_headers(),
+            )
+
+        # Either BACKDROP_MODE=proxy (original/resized) or redirect fell back
+        # to a local custom: operator upload.
+        _fetch_width = None if delivery == "redirect" else max_width
+        content = await fetch_original_art_bytes(client, _bd_path, max_width=_fetch_width)
+        media_type = _artwork_media_type(_bd_path, content)
+        etag = _poster_etag(content)
+        headers = _backdrop_cache_headers(etag=etag)
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=content, media_type=media_type, headers=headers)
+
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Upstream request timed out")
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 404:
+            raise HTTPException(status_code=404, detail="Backdrop not found upstream")
+        raise HTTPException(status_code=502, detail=f"Upstream error {status}")
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Backdrop file not found")
+    except Exception as exc:
+        if type(exc).__name__ == "BlankArtError":
+            raise HTTPException(status_code=404, detail="Backdrop image is blank")
+        raise
+
+
+@app.api_route("/backdrop", methods=["GET", "HEAD"])
+async def backdrop_route(request: Request):
+    return await get_backdrop(request)
 
 
 # HEAD too: clients that probe a poster URL before using it (AIOStreams' poster

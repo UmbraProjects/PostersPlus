@@ -19,7 +19,7 @@ import top10_charts
 import tvdb
 
 logger = logging.getLogger(__name__)
-from PIL import Image, ImageChops, ImageEnhance, ImageFilter
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 
 try:
     import cv2 as _cv2
@@ -1120,43 +1120,85 @@ async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
     raise BlankArtError(url)
 
 
-def tmdb_original_art_url(path: str | None) -> str | None:
-    """Return TMDB's original-size image URL for a TMDB image path only."""
+def tmdb_original_art_url(path: str | None, size: str = "original") -> str | None:
+    """Return a TMDB image URL for a relative TMDB image path only."""
     if not path or not path.startswith("/") or path.startswith("//"):
         return None
-    return f"https://image.tmdb.org/t/p/original{path}"
+    return f"https://image.tmdb.org/t/p/{size}{path}"
 
 
-async def fetch_original_art_bytes(client: httpx.AsyncClient, path: str, max_width: int | None = None) -> bytes:
-    """Fetch original artwork, optionally downscaling to a maximum width."""
-    cache_key = "original_" + hashlib.sha256((path + "|" + str(max_width or "original")).encode()).hexdigest()
+def _downscale_original_art(content: bytes, max_width: int) -> tuple[bytes, bool]:
+    """Downscale image bytes to at most *max_width* pixels wide, preserving
+    aspect ratio and EXIF orientation.  Never upscales.  Returns
+    ``(bytes, was_resized)``.  Runs on a worker thread via ``asyncio.to_thread``."""
+    with Image.open(io.BytesIO(content)) as source:
+        image_format = source.format or "JPEG"
+        transposed = ImageOps.exif_transpose(source)
+        if transposed.width <= max_width:
+            return content, False
+        target_h = max(1, round(max_width * transposed.height / transposed.width))
+        image = transposed.copy()
+        image.thumbnail((max_width, target_h), Image.Resampling.LANCZOS)
+        fmt_upper = image_format.upper()
+        if fmt_upper == "JPEG" and image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        output = io.BytesIO()
+        save_kwargs = {"quality": 92, "optimize": True} if fmt_upper == "JPEG" else (
+            {"quality": 92} if fmt_upper == "WEBP" else {}
+        )
+        image.save(output, format=image_format, **save_kwargs)
+        return output.getvalue(), True
+
+
+async def fetch_original_art_bytes(
+    client: httpx.AsyncClient,
+    path: str,
+    max_width: int | None = None,
+) -> bytes:
+    """Fetch source artwork bytes, optionally downscaling to *max_width* on a
+    worker thread.  Local ``custom:`` files are read directly without writing
+    duplicate unresized copies into the TMDB poster cache."""
+    if path.startswith("custom:"):
+        from art_overrides import custom_art_bytes
+        if max_width is None:
+            content = await asyncio.to_thread(custom_art_bytes, path)
+            if content is None:
+                raise FileNotFoundError(f"custom art {path} is missing")
+            return content
+        cache_key = "original_" + hashlib.sha256(f"{path}|{max_width}".encode()).hexdigest()
+        cached = await asyncio.to_thread(get_cached_tmdb_poster, cache_key)
+        if cached is not None:
+            return cached
+        content = await asyncio.to_thread(custom_art_bytes, path)
+        if content is None:
+            raise FileNotFoundError(f"custom art {path} is missing")
+        resized, changed = await asyncio.to_thread(_downscale_original_art, content, max_width)
+        if changed:
+            await asyncio.to_thread(set_cached_tmdb_poster, cache_key, resized)
+        return resized
+
+    cache_key = "original_" + hashlib.sha256(f"{path}|{max_width or 'original'}".encode()).hexdigest()
     cached = await asyncio.to_thread(get_cached_tmdb_poster, cache_key)
     if cached is not None:
         return cached
 
-    if path.startswith("custom:"):
-        from art_overrides import custom_art_bytes
-        content = await asyncio.to_thread(custom_art_bytes, path)
-        if content is None:
-            raise FileNotFoundError(f"custom art {path} is missing")
-    elif is_absolute_art(path):
-        content = await _get_art(client, path, follow_redirects=True)
-    else:
-        url = tmdb_original_art_url(path)
-        if url is None:
-            raise ValueError(f"Unsupported artwork path: {path}")
-        content = await _get_art(client, url)
+    # Reuse already-cached original bytes when downscaling rather than
+    # re-downloading from upstream for each requested width.
+    orig_key = "original_" + hashlib.sha256(f"{path}|original".encode()).hexdigest()
+    content = await asyncio.to_thread(get_cached_tmdb_poster, orig_key) if max_width else None
+
+    if content is None:
+        if is_absolute_art(path):
+            content = await _get_art(client, path, follow_redirects=True)
+        else:
+            tmdb_size = "w1280" if (max_width and max_width <= 1280) else "original"
+            url = tmdb_original_art_url(path, size=tmdb_size)
+            if url is None:
+                raise ValueError(f"Unsupported artwork path: {path}")
+            content = await _get_art(client, url)
 
     if max_width:
-        with Image.open(io.BytesIO(content)) as source:
-            if source.width > max_width:
-                image = source.copy()
-                image.thumbnail((max_width, max(1, round(max_width * image.height / image.width))), Image.Resampling.LANCZOS)
-                output = io.BytesIO()
-                image_format = source.format or "JPEG"
-                save_kwargs = {"quality": 95} if image_format.upper() in ("JPEG", "WEBP") else {}
-                image.save(output, format=image_format, **save_kwargs)
-                content = output.getvalue()
+        content, _ = await asyncio.to_thread(_downscale_original_art, content, max_width)
 
     await asyncio.to_thread(set_cached_tmdb_poster, cache_key, content)
     return content
