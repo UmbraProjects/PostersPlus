@@ -14336,19 +14336,21 @@ def _effective_backdrop_plan(
     if _cfg.BACKDROP_MODE != "proxy":
         return "redirect", requested_w
 
+    cap_raw = (_cfg.MAX_BACKDROP_RESOLUTION or "1920").strip().lower()
+    cap = None if cap_raw == "original" else int(cap_raw) if cap_raw.isdigit() else 1920
+
     raw_d = (delivery_raw or "").strip().lower()
     if raw_d in ("redirect", "original", "resized"):
         delivery = raw_d
     elif requested_w is not None:
         delivery = "resized"
     else:
-        delivery = "redirect"
+        # In proxy mode, omitting delivery= serves proxied bytes up to the
+        # configured cap rather than redirecting to the upstream provider.
+        delivery = "original" if cap is None else "resized"
 
     if delivery == "redirect":
         return "redirect", requested_w
-
-    cap_raw = (_cfg.MAX_BACKDROP_RESOLUTION or "1920").strip().lower()
-    cap = None if cap_raw == "original" else int(cap_raw) if cap_raw.isdigit() else 1920
 
     if delivery == "original":
         return ("original", None) if cap is None else ("resized", cap)

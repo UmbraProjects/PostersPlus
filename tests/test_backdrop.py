@@ -110,6 +110,8 @@ class BackdropPlanAndMediaTests(unittest.TestCase):
 
         with mock.patch.object(main._cfg, "BACKDROP_MODE", "proxy"), \
                 mock.patch.object(main._cfg, "MAX_BACKDROP_RESOLUTION", "1920"):
+            # Omitting delivery in proxy mode serves proxied bytes up to the cap.
+            self.assertEqual(main._effective_backdrop_plan(None, None), ("resized", 1920))
             self.assertEqual(main._effective_backdrop_plan("redirect", None), ("redirect", None))
             self.assertEqual(main._effective_backdrop_plan("resized", "3840"), ("resized", 1920))
             self.assertEqual(main._effective_backdrop_plan("resized", "1280"), ("resized", 1280))
@@ -120,6 +122,7 @@ class BackdropPlanAndMediaTests(unittest.TestCase):
 
         with mock.patch.object(main._cfg, "BACKDROP_MODE", "proxy"), \
                 mock.patch.object(main._cfg, "MAX_BACKDROP_RESOLUTION", "original"):
+            self.assertEqual(main._effective_backdrop_plan(None, None), ("original", None))
             self.assertEqual(main._effective_backdrop_plan("original", None), ("original", None))
             self.assertEqual(main._effective_backdrop_plan("resized", "3840"), ("resized", 3840))
 

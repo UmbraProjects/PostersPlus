@@ -3440,7 +3440,7 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
               <span class="group-title">Full-Screen Backdrops (/backdrop)</span>
               <div class="field">
                 <label class="field-label" data-tip="Serves clean full-screen 16:9 backdrops without overlays for AIOMetadata's Background URL Pattern or Nuvio's backdrop slot. Redirect sends clients straight to the provider (zero server cache); Downscaled and Original proxy bytes from this instance when allowed.">Backdrop Delivery</label>
-                <select id="cfg-backdrop-delivery" onchange="updateBackdropAvailability(); build()">
+                <select id="cfg-backdrop-delivery" onchange="this.dataset.userSet='1'; updateBackdropAvailability(); build()">
                   <option value="redirect" selected>Redirect to provider</option>
                   <option value="resized">Downscaled</option>
                   <option value="original">Original bytes</option>
@@ -5340,6 +5340,9 @@ function updateBackdropAvailability() {
       || (isProxy && opt.value === 'resized')
       || (isProxy && opt.value === 'original' && capRaw === 'original');
     opt.hidden = opt.disabled = !ok;
+  }
+  if (!delSel.dataset.userSet && isProxy) {
+    delSel.value = capRaw === 'original' ? 'original' : 'resized';
   }
   if (delSel.selectedOptions[0]?.disabled) delSel.value = 'redirect';
   const delivery = delSel.value;
@@ -11703,7 +11706,11 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
     const bd = (p.get('backdrop_delivery') || '').trim().toLowerCase();
     const hasBd = ['redirect', 'original', 'resized'].includes(bd);
     _setEl('tog-backdrop-in-shape', hasBd);
-    if (hasBd) _setEl('cfg-backdrop-delivery', bd);
+    if (hasBd) {
+      _setEl('cfg-backdrop-delivery', bd);
+      const bdEl = document.getElementById('cfg-backdrop-delivery');
+      if (bdEl) bdEl.dataset.userSet = '1';
+    }
     const br = (p.get('backdrop_resolution') || '').trim().toLowerCase();
     _setEl('cfg-backdrop-resolution', ['1280', '1920', '2560', '3840'].includes(br) ? br : 'original');
   }

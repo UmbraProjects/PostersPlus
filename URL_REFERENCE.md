@@ -108,7 +108,7 @@ Landscape renders skip stream-quality fetching unless their Graphic Badges show 
 
 `/backdrop` serves clean, full-screen 16:9 hero artwork with no overlays, ratings, badges, OCR, or quality lookups — reusing PostersPlus's backdrop source selection (TMDB, Fanart, TVDB, Cinemeta), anime season art, and operator overrides. It is disabled by default (`BACKDROP_MODE=off`) so public instances do not incur backdrop traffic or cache storage unless opted in.
 
-- `delivery=redirect|resized|original` (default `redirect`, or `resized` when `resolution=` is passed under `BACKDROP_MODE=proxy`):
+- `delivery=redirect|resized|original` (defaults to `redirect` when `BACKDROP_MODE=redirect`, or proxied `resized`/`original` up to `MAX_BACKDROP_RESOLUTION` when `BACKDROP_MODE=proxy`):
   - `redirect`: HTTP 302 to TMDB (`w1280` when `resolution=1280`, else `original`) or the provider's HTTPS image URL — zero disk cache and zero image bandwidth. Operator-uploaded `custom:` files serve directly from local disk.
   - `resized` (requires `BACKDROP_MODE=proxy`): downscales the selected backdrop to `resolution` (preserving aspect ratio and EXIF orientation, never upscaling), clamped to `MAX_BACKDROP_RESOLUTION`.
   - `original` (requires `BACKDROP_MODE=proxy`): serves unresized source bytes when `MAX_BACKDROP_RESOLUTION=original`, otherwise downscales to `MAX_BACKDROP_RESOLUTION`.
