@@ -114,18 +114,18 @@ MAX_LANDSCAPE_RESOLUTION = int(_env(
     help="Max landscape width allowed via landscape_resolution (higher requests clamp here; 1000 disables larger sizes). Large renders cost significantly more CPU and RAM.",
     choices=('1000', '1280', '1500', '1920', '2560', '3000', '3840')
 ))
-# Full-screen title backdrops on /backdrop (and opt-in shape=backdrop on
-# /poster). Off by default so public instances don't serve or cache large
-# backdrops unintentionally; 'redirect' sends a 302 straight to TMDB/provider
-# art (zero disk cache or image bandwidth); 'proxy' also allows serving
-# original or downscaled bytes from this instance.
+# Full-screen title backdrops on /backdrop (and shape=backdrop on /poster).
+# Off by default so public instances don't serve or cache large backdrops
+# unintentionally; 'redirect' sends a 302 straight to TMDB/provider art (zero
+# disk cache or image bandwidth); 'proxy' also allows serving original or
+# downscaled bytes from this instance.
 BACKDROP_MODE = _env(
     'BACKDROP_MODE',
     "off",
     group='Access & serving',
     kind='choice',
     label='Backdrop delivery (/backdrop)',
-    help="Serve full-screen title backdrops on /backdrop (and opt-in shape=backdrop). 'off' disables it; 'redirect' sends a 302 to provider art with zero disk cache or image bandwidth; 'proxy' also allows serving original or downscaled bytes from this instance.",
+    help="Serve full-screen title backdrops on /backdrop (and /poster?shape=backdrop). 'off' disables it; 'redirect' sends a 302 to provider art with zero disk cache or image bandwidth; 'proxy' also allows serving original or downscaled bytes from this instance.",
     choices=('off', 'redirect', 'proxy'),
 ).strip().lower()
 if BACKDROP_MODE not in ('off', 'redirect', 'proxy'):

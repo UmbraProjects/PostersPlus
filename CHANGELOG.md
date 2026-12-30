@@ -4,8 +4,9 @@
 
 ### Full-screen backdrops (`/backdrop`) & configurable landscape resolution
 
-- New `/backdrop` endpoint (plus opt-in `shape=backdrop` delegation via
-  `backdrop_delivery=` for Nuvio `{shape}` URLs) serves clean 16:9 hero artwork
+- New `/backdrop` endpoint (and automatic `/poster?shape=backdrop` forwarding
+  when `BACKDROP_MODE` is enabled, with `backdrop_delivery=off` to opt out for
+  Nuvio `{shape}` URLs) serves clean 16:9 hero artwork
   without overlays, ratings, OCR, or quality lookups, reusing PostersPlus's
   backdrop sources, anime season art, and operator overrides.
 - New `BACKDROP_MODE` (`off` | `redirect` | `proxy`, default `off`) and

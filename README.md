@@ -131,7 +131,7 @@ For full-screen hero backgrounds (with no overlays), enable **Backdrop delivery 
 - **`redirect`** sends clients an HTTP 302 directly to TMDB / Fanart / TVDB artwork (zero disk cache or image bandwidth on PostersPlus; operator-uploaded custom files still serve from local disk).
 - **`proxy`** additionally allows serving downscaled (`delivery=resized`) or unresized (`delivery=original`, when `MAX_BACKDROP_RESOLUTION=original`) bytes from PostersPlus.
 
-In the configurator's **Artwork** tab (when enabled), copy the ready-made `/backdrop` URL for AIOMetadata's **Background URL Pattern**, or toggle **Include in `{shape}` URL (Nuvio)** so Nuvio's `shape=backdrop` slot delegates to `/backdrop`.
+In the configurator's **Artwork** tab (when enabled), copy the ready-made `/backdrop` URL for AIOMetadata's **Background URL Pattern**, or use **Serve `{shape}`=backdrop (Nuvio)** to control whether `/poster?shape=backdrop` forwards to `/backdrop` (on by default when `BACKDROP_MODE` is enabled; turn off to add `bdl=off`).
 
 See [URL_REFERENCE.md](URL_REFERENCE.md#full-screen-backdrops-backdrop) for endpoint parameters and resolution tables, and [CONFIGURATION.md](CONFIGURATION.md#settings-reference) for server limits.
 

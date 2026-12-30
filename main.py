@@ -11161,19 +11161,18 @@ async def get_poster(
         raise HTTPException(status_code=403, detail="Unauthorized, your access key is not valid for this instance.")
 
     _check_type(type)
-    # Opt-in Nuvio "{shape}" backdrop delegation: when a client sends
-    # shape=backdrop AND opted in with backdrop_delivery= (and this instance
-    # allows backdrops), hand off straight to /backdrop before any poster
-    # cache, rating, quality or render work starts.  Without opt-in (or when
-    # BACKDROP_MODE=off), _normalise_shape refuses "backdrop" with 400 so
-    # Nuvio keeps the addon's own backdrop art.
+    # Forward Nuvio "{shape}" backdrop requests to /backdrop whenever this
+    # instance has BACKDROP_MODE enabled, unless the URL explicitly opted out
+    # with backdrop_delivery=off (short bdl=off).  When BACKDROP_MODE=off or
+    # opted out, _normalise_shape refuses "backdrop" with 400 so Nuvio keeps
+    # the addon's own backdrop art.
     if (shape or "").strip().lower() == "backdrop":
         _bd_delivery = (request.query_params.get("backdrop_delivery") or "").strip().lower()
-        if _cfg.BACKDROP_MODE != "off" and _bd_delivery in ("redirect", "original", "resized"):
+        if _cfg.BACKDROP_MODE != "off" and _bd_delivery not in ("off", "false", "0", "none"):
             return await get_backdrop(
                 request,
                 delivery_override=_bd_delivery,
-                resolution_override=request.query_params.get("backdrop_resolution"),
+                resolution_override=request.query_params.get("backdrop_resolution") or "",
             )
     # Refused here rather than inside build_request_config so a square request
     # costs nothing: it is answered before any id resolution or metadata fetch.

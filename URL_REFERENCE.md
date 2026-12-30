@@ -114,7 +114,7 @@ Landscape renders skip stream-quality fetching unless their Graphic Badges show 
   - `original` (requires `BACKDROP_MODE=proxy`): serves unresized source bytes when `MAX_BACKDROP_RESOLUTION=original`, otherwise downscales to `MAX_BACKDROP_RESOLUTION`.
 - `resolution=1280|1920|2560|3840|original` sets the target width (also accepted as `width=`).
 - `art=textless|original` (default `textless`), `source=tmdb|fanart|tvdb|cinemeta` (or `landscape_art_source_{movie|tv|anime}`), `pick=top|random`, `lang=` / `logo_language=`, `anime_provider_art=kitsu`, and `debug=1` are supported alongside standard title identity params (`tmdb_id`, `imdb_id`, `stremio_id`, `anilist_id`, `kitsu_id`, `mal_id`, `type`, `access_key`, `tmdb_key`).
-- **Nuvio `{shape}` delegation**: on `/poster`, `shape=backdrop` normally returns `400` so Nuvio keeps the addon's own backdrop art. When `BACKDROP_MODE` is enabled and the URL opts in with `backdrop_delivery=redirect|resized|original` (short `bdl`, optional `backdrop_resolution` / `bres`), `/poster?shape=backdrop` delegates directly to `/backdrop`.
+- **Nuvio `{shape}` delegation**: when `BACKDROP_MODE` is `off`, `/poster?shape=backdrop` returns `400` so Nuvio keeps the addon's own backdrop art. When `BACKDROP_MODE` is enabled (`redirect` or `proxy`), `/poster?shape=backdrop` forwards straight to `/backdrop` using the instance defaults (or explicit `backdrop_delivery=redirect|resized|original`, short `bdl`, and `backdrop_resolution`, short `bres`). Pass `backdrop_delivery=off` (`bdl=off`) to opt out per URL and keep the `400` fallback.
 
 ### Poster resolution
 

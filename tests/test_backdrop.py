@@ -231,21 +231,32 @@ class BackdropEndpointTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["redirect_url"], "https://image.tmdb.org/t/p/original/bd123.jpg")
             self.assertFalse(payload["override"])
 
-            # Nuvio shape=backdrop without opt-in still returns 400
-            with self.assertRaises(HTTPException) as no_opt:
+            # Nuvio shape=backdrop forwards automatically when BACKDROP_MODE is enabled
+            delegated_default = await main.get_poster(
+                _make_request("/poster", "tmdb_id=278&type=movie&shape=backdrop&resolution=1000"),
+                tmdb_id="278", type="movie", shape="backdrop",
+            )
+            self.assertEqual(delegated_default.status_code, 302)
+            self.assertEqual(delegated_default.headers["location"], "https://image.tmdb.org/t/p/original/bd123.jpg")
+
+            # Explicit backdrop_delivery=off opts out and returns 400
+            with self.assertRaises(HTTPException) as opted_out:
                 await main.get_poster(
-                    _make_request("/poster", "tmdb_id=278&type=movie&shape=backdrop"),
+                    _make_request("/poster", "tmdb_id=278&type=movie&shape=backdrop&backdrop_delivery=off"),
                     tmdb_id="278", type="movie", shape="backdrop",
                 )
-            self.assertEqual(no_opt.exception.status_code, 400)
+            self.assertEqual(opted_out.exception.status_code, 400)
 
-            # Nuvio shape=backdrop WITH backdrop_delivery=redirect delegates cleanly
+            # Explicit backdrop_delivery & backdrop_resolution override the defaults
             delegated = await main.get_poster(
-                _make_request("/poster", "tmdb_id=278&type=movie&shape=backdrop&backdrop_delivery=redirect"),
+                _make_request(
+                    "/poster",
+                    "tmdb_id=278&type=movie&shape=backdrop&backdrop_delivery=redirect&backdrop_resolution=1280",
+                ),
                 tmdb_id="278", type="movie", shape="backdrop",
             )
             self.assertEqual(delegated.status_code, 302)
-            self.assertEqual(delegated.headers["location"], "https://image.tmdb.org/t/p/original/bd123.jpg")
+            self.assertEqual(delegated.headers["location"], "https://image.tmdb.org/t/p/w1280/bd123.jpg")
 
     async def test_backdrop_proxy_mode_serves_resized_bytes_and_handles_etag_304(self):
         im_src = Image.new("RGB", (1600, 900), (30, 80, 120))
@@ -281,6 +292,17 @@ class BackdropEndpointTests(unittest.IsolatedAsyncioTestCase):
                               headers={"If-None-Match": etag})
             )
             self.assertEqual(resp304.status_code, 304)
+
+            # /poster?shape=backdrop forwards to /backdrop with server defaults in proxy mode
+            # and does not inherit /poster's portrait resolution= parameter.
+            forwarded = await main.get_poster(
+                _make_request("/poster", "tmdb_id=278&type=movie&shape=backdrop&resolution=1280"),
+                tmdb_id="278", type="movie", shape="backdrop",
+            )
+            self.assertEqual(forwarded.status_code, 200)
+            self.assertEqual(forwarded.media_type, "image/jpeg")
+            with Image.open(io.BytesIO(forwarded.body)) as im:
+                self.assertEqual(im.size, (1280, 720))
 
 
 if __name__ == "__main__":
