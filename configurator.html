@@ -3433,40 +3433,6 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                   <option value="original">Original</option>
                 </select>
               </div>
-            </div>
-            <!-- Full-screen hero backdrops (/backdrop), shown only when the
-                 operator enables BACKDROP_MODE (redirect or proxy). -->
-            <div class="cfg-sep" id="backdrop-config-section" hidden>
-              <span class="group-title">Full-Screen Backdrops (/backdrop)</span>
-              <div class="field">
-                <label class="field-label" data-tip="Serves clean full-screen 16:9 backdrops without overlays for AIOMetadata's Background URL Pattern or Nuvio's backdrop slot. Redirect sends clients straight to the provider (zero server cache); Downscaled and Original proxy bytes from this instance when allowed.">Backdrop Delivery</label>
-                <select id="cfg-backdrop-delivery" onchange="this.dataset.userSet='1'; updateBackdropAvailability(); build()">
-                  <option value="redirect" selected>Redirect to provider</option>
-                  <option value="resized">Downscaled</option>
-                  <option value="original">Original bytes</option>
-                </select>
-              </div>
-              <div class="field" id="backdrop-resolution-field">
-                <label class="field-label" data-tip="Target width for /backdrop. Redirect uses TMDB w1280 at 1280 or original otherwise; Downscaled never upscales.">Backdrop Resolution</label>
-                <select id="cfg-backdrop-resolution" onchange="build()">
-                  <option value="original" selected>Original (default)</option>
-                  <option value="1280">1280 × 720</option>
-                  <option value="1920">1920 × 1080</option>
-                  <option value="2560">2560 × 1440</option>
-                  <option value="3840">3840 × 2160</option>
-                </select>
-              </div>
-              <div class="field">
-                <label class="toggle-row">
-                  <span class="toggle-label" data-tip="Adds backdrop_delivery to your copied {shape} poster URL so Nuvio's backdrop slot uses /backdrop instead of falling back. Off keeps Nuvio's own backdrops unchanged.">Include in {shape} URL (Nuvio)</span>
-                  <span class="switch"><input type="checkbox" id="tog-backdrop-in-shape" onchange="build()"><span class="switch-track"></span></span>
-                </label>
-              </div>
-              <div class="field">
-                <button type="button" class="btn-search" id="copy-backdrop-btn" onclick="copyBackdropUrl()" style="width:100%;">Copy /backdrop URL (AIOMetadata)</button>
-              </div>
-            </div>
-            <div class="landscape-only">
               <div class="field landscape-art-source-field" hidden>
                 <label class="field-label" data-tip="Where film backdrops come from. Anime films follow the Anime Source. Fanart backgrounds are clean art, so Textless gets the most liked one; with Original, Fanart gives a thumb in your logo language, which carries the title. TVDB backdrops with no language are clean art, so Textless gets the best of those; with Original, TVDB gives a backdrop in your logo language. Cinemeta is the background Stremio shows, always clean art, so it's offered with Textless + Logo only. Titles the source has nothing for keep their TMDB backdrop.">Movie Source</label>
                 <select id="cfg-landscape-art-source-movie" onchange="build(); queuePreviewReload()">
@@ -3576,6 +3542,39 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                 <option value="top" selected>Top</option>
                 <option value="random">Random top 5</option>
               </select>
+            </div>
+            <!-- Full-screen hero backdrops (/backdrop), shown only when the
+                 operator enables BACKDROP_MODE (redirect or proxy). -->
+            <div class="cfg-sep" id="backdrop-config-section" hidden>
+              <span class="group-title">Full-Screen Backdrops (/backdrop)</span>
+              <div class="field">
+                <label class="field-label" data-tip="Serves clean full-screen 16:9 backdrops without overlays for AIOMetadata's Background URL Pattern or Nuvio's backdrop slot. Redirect sends clients straight to the provider (zero server cache); Downscaled and Original proxy bytes from this instance when allowed.">Backdrop Delivery</label>
+                <select id="cfg-backdrop-delivery" onchange="this.dataset.userSet='1'; updateBackdropAvailability(); build()">
+                  <option value="redirect" selected>Redirect to provider</option>
+                  <option value="resized">Downscaled</option>
+                  <option value="original">Original bytes</option>
+                </select>
+              </div>
+              <div class="field" id="backdrop-resolution-field">
+                <label class="field-label" data-tip="Target width for /backdrop. Redirect uses TMDB w1280 at 1280 or original otherwise; Downscaled never upscales.">Backdrop Resolution</label>
+                <select id="cfg-backdrop-resolution" onchange="build()">
+                  <option value="original" selected>Original (default)</option>
+                  <option value="1280">1280 × 720</option>
+                  <option value="1920">1920 × 1080</option>
+                  <option value="2560">2560 × 1440</option>
+                  <option value="3840">3840 × 2160</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <span class="toggle-label" data-tip="Adds backdrop_delivery to your copied {shape} poster URL so Nuvio's backdrop slot uses /backdrop instead of falling back. Off keeps Nuvio's own backdrops unchanged.">Include in {shape} URL (Nuvio)</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="tog-backdrop-in-shape" onchange="build()">
+                  <div class="toggle-track"><div class="toggle-thumb"></div></div>
+                </label>
+              </div>
+              <div class="field">
+                <button type="button" class="btn-search" id="copy-backdrop-btn" onclick="copyBackdropUrl()" style="width:100%;">Copy /backdrop URL (AIOMetadata)</button>
+              </div>
             </div>
             <!-- Logo overlay controls — N/A in Original Art mode (no logo drawn),
                  so the group heading and its rule hide along with them. -->
@@ -5341,6 +5340,8 @@ function updateBackdropAvailability() {
       || (isProxy && opt.value === 'original' && capRaw === 'original');
     opt.hidden = opt.disabled = !ok;
   }
+  const prevDel = delSel.value;
+  const prevRes = resSel.value;
   if (!delSel.dataset.userSet && isProxy) {
     delSel.value = capRaw === 'original' ? 'original' : 'resized';
   }
@@ -5359,6 +5360,7 @@ function updateBackdropAvailability() {
     if (ok && opt.value === resSel.value) best = opt.value;
   }
   if (resSel.selectedOptions[0]?.disabled) resSel.value = best;
+  if (delSel.value !== prevDel || resSel.value !== prevRes) build();
 }
 
 function buildBackdropUrl() {

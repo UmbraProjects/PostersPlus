@@ -14378,6 +14378,16 @@ def _backdrop_redirect_url(path: str | None, max_width: int | None = None) -> st
     return None
 
 
+_backdrop_proxy_sem: "asyncio.Semaphore | None" = None
+
+
+def _get_backdrop_semaphore() -> asyncio.Semaphore:
+    global _backdrop_proxy_sem
+    if _backdrop_proxy_sem is None:
+        _backdrop_proxy_sem = asyncio.Semaphore(max(2, _cfg.POSTER_RENDER_CONCURRENCY))
+    return _backdrop_proxy_sem
+
+
 def _backdrop_cache_headers(*, etag: str | None = None) -> dict[str, str]:
     headers: dict[str, str] = {}
     if etag:
@@ -14642,6 +14652,7 @@ async def get_backdrop(
                 "max_width": max_width,
                 "source": _bd_source,
                 "art": art_mode,
+                "override": _ls_override is not None,
                 "backdrop_path": _bd_path,
                 "redirect_url": redirect_url if delivery == "redirect" else None,
             })
@@ -14649,17 +14660,20 @@ async def get_backdrop(
         if not _bd_path:
             raise HTTPException(status_code=404, detail="No backdrop available")
 
-        if delivery == "redirect" and redirect_url:
-            return RedirectResponse(
-                url=redirect_url,
-                status_code=302,
-                headers=_backdrop_cache_headers(),
-            )
-
-        # Either BACKDROP_MODE=proxy (original/resized) or redirect fell back
-        # to a local custom: operator upload.
-        _fetch_width = None if delivery == "redirect" else max_width
-        content = await fetch_original_art_bytes(client, _bd_path, max_width=_fetch_width)
+        if delivery == "redirect":
+            if redirect_url:
+                return RedirectResponse(
+                    url=redirect_url,
+                    status_code=302,
+                    headers=_backdrop_cache_headers(),
+                )
+            if not _bd_path.startswith("custom:"):
+                raise HTTPException(status_code=404, detail="No redirectable backdrop available")
+            # Operator-uploaded custom: art lives locally on disk; serve directly.
+            content = await fetch_original_art_bytes(client, _bd_path, max_width=None)
+        else:
+            async with _get_backdrop_semaphore():
+                content = await fetch_original_art_bytes(client, _bd_path, max_width=max_width)
         media_type = _artwork_media_type(_bd_path, content)
         etag = _poster_etag(content)
         headers = _backdrop_cache_headers(etag=etag)
@@ -14673,7 +14687,11 @@ async def get_backdrop(
         raise HTTPException(status_code=504, detail="Upstream request timed out")
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
+        _raise_if_client_key_rejected(exc, effective_tmdb_key, f"tmdb_id={tmdb_id}")
         if status == 404:
+            if has_tmdb_id and not use_cinemeta:
+                _endpoint = "tv" if type in ("tv", "series") else "movie"
+                delete_cached_tmdb_metadata(tmdb_metadata_cache_key(_endpoint, tmdb_id, lang, ""))
             raise HTTPException(status_code=404, detail="Backdrop not found upstream")
         raise HTTPException(status_code=502, detail=f"Upstream error {status}")
     except FileNotFoundError:

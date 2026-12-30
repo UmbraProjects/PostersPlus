@@ -229,6 +229,7 @@ class BackdropEndpointTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(dbg.body)
             self.assertEqual(payload["delivery"], "redirect")
             self.assertEqual(payload["redirect_url"], "https://image.tmdb.org/t/p/original/bd123.jpg")
+            self.assertFalse(payload["override"])
 
             # Nuvio shape=backdrop without opt-in still returns 400
             with self.assertRaises(HTTPException) as no_opt:

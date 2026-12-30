@@ -1137,7 +1137,7 @@ def _downscale_original_art(content: bytes, max_width: int) -> tuple[bytes, bool
         if transposed.width <= max_width:
             return content, False
         target_h = max(1, round(max_width * transposed.height / transposed.width))
-        image = transposed.copy()
+        image = source.copy() if transposed is source else transposed
         image.thumbnail((max_width, target_h), Image.Resampling.LANCZOS)
         fmt_upper = image_format.upper()
         if fmt_upper == "JPEG" and image.mode not in ("RGB", "L"):
@@ -1666,7 +1666,7 @@ async def fetch_landscape_crop(
         content = await _get_art(client, poster_path, follow_redirects=True)
     else:
         logger.info(f"External API Call: Requested poster from TMDB for a landscape cut of {tmdb_id}")
-        tmdb_size = "original" if size[0] > 780 else "w780"
+        tmdb_size = "original" if size[0] > 1000 else "w780"
         content = await _get_art(
             client,
             f"https://image.tmdb.org/t/p/{tmdb_size}{poster_path}"
