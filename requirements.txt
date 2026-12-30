@@ -1,8 +1,8 @@
 # Upper bounds pin to the next major so a breaking release on any of these
-# can't silently brick the image on a CI rebuild.  Lower bounds are set to
-# the oldest version known to support the APIs we use (FastAPI lifespan,
-# Pillow's Resampling.LANCZOS, the httpx 0.25 AsyncClient surface).
-fastapi>=0.100,<1.0
+# can't silently brick the image on a CI rebuild.  Lower bounds exclude
+# releases with known vulnerabilities (Starlette BadHost / form DoS via
+# FastAPI, CairoSVG path / <use> DoS) or missing APIs we rely on.
+fastapi>=0.165.1,<1.0
 # FastAPI's own dependency, held at 1.45.2+: earlier releases have a traceparent
 # ReDoS (CVE-2026-126360).  Not reachable here (FastAPI reads traceparent only
 # from HTTP headers, which can't carry the newline it needs), but kept out of the image.
@@ -20,7 +20,8 @@ pycairo>=1.25,<2
 skia-python>=144.0,<145
 # Rasterises SVG title logos (TMDB serves many of its highest-voted logos as SVG).
 # Pulls cairocffi/tinycss2/cssselect2; cairo runtime lib is already in the image.
-cairosvg>=2.7,<3
+# 2.9.1+ fixes CVE-2026-107378 and CVE-2026-31899 (SVG path / <use> DoS).
+cairosvg>=2.9.1,<3
 # Face detection and PP-OCRv5 Mobile burned-in-text detection.
 # RapidOCR declares GUI OpenCV; Docker removes that wheel and keeps headless.
 opencv-python-headless>=4.8,<6

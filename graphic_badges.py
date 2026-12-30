@@ -889,6 +889,8 @@ async def ensure_logo(client, logo: Logo | None) -> None:
             import cairosvg
             resp = await client.get(f"https://image.tmdb.org/t/p/original{logo.path}", timeout=15)
             resp.raise_for_status()
+            if len(resp.content) > 2 * 1024 * 1024:
+                raise ValueError(f"SVG logo exceeds 2 MB ({len(resp.content)} bytes)")
             # Off the loop: rasterising on it stalls every request in this
             # worker until it is done.
             png = await asyncio.to_thread(cairosvg.svg2png, bytestring=resp.content,

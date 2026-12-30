@@ -73,13 +73,23 @@ def svg_logo_supported() -> bool:
     return _HAS_CAIROSVG
 
 
+_MAX_SVG_BYTES = 2 * 1024 * 1024
+_MAX_SVG_PIXELS = 16_000_000
+
+
 def _rasterize_svg(svg_bytes: bytes, target_w: int = 1000) -> "Image.Image | None":
     """Render SVG bytes to an RGBA PIL image at target_w px wide, or None on failure."""
     if not _HAS_CAIROSVG:
         return None
+    if not svg_bytes or len(svg_bytes) > _MAX_SVG_BYTES:
+        logger.warning(f"SVG logo rejected: size {len(svg_bytes) if svg_bytes else 0} bytes")
+        return None
     try:
         png_bytes = _cairosvg.svg2png(bytestring=svg_bytes, output_width=target_w)
-        return Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+        im = Image.open(io.BytesIO(png_bytes))
+        if im.width * im.height > _MAX_SVG_PIXELS or im.height > target_w * 4:
+            raise ValueError(f"rasterised SVG dimensions {im.width}x{im.height} exceed limit")
+        return im.convert("RGBA")
     except Exception as exc:
         logger.warning(f"SVG logo rasterise failed: {exc}")
         return None
@@ -1099,6 +1109,34 @@ def _is_blank_art(content: bytes) -> bool:
         return False   # an undecodable body fails later, in the caller
 
 
+_MAX_ART_BYTES = 30 * 1024 * 1024
+_MAX_ART_PIXELS = 60_000_000
+
+
+async def _read_art_response(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
+    """Download image bytes with a hard size ceiling (streams when supported by
+    *client*, avoiding unbounded memory growth on oversized or bomb responses)."""
+    if hasattr(client, "stream"):
+        async with client.stream("GET", url, **kwargs) as resp:
+            resp.raise_for_status()
+            declared = resp.headers.get("content-length")
+            if declared and declared.isdigit() and int(declared) > _MAX_ART_BYTES:
+                raise ValueError(f"Artwork exceeds {_MAX_ART_BYTES // (1024 * 1024)} MB")
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in resp.aiter_bytes():
+                size += len(chunk)
+                if size > _MAX_ART_BYTES:
+                    raise ValueError(f"Artwork exceeds {_MAX_ART_BYTES // (1024 * 1024)} MB")
+                chunks.append(chunk)
+            return b"".join(chunks)
+    resp = await client.get(url, **kwargs)
+    resp.raise_for_status()
+    if len(resp.content) > _MAX_ART_BYTES:
+        raise ValueError(f"Artwork exceeds {_MAX_ART_BYTES // (1024 * 1024)} MB")
+    return resp.content
+
+
 async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
     """Download image bytes, rejecting a blank body (see _is_blank_art).
 
@@ -1112,10 +1150,9 @@ async def _get_art(client: httpx.AsyncClient, url: str, **kwargs) -> bytes:
         urls += [f"{m.group(1)}{size}{m.group(3)}"
                  for size in ("original", "w780", "w500") if size != m.group(2)][:2]
     for candidate in urls:
-        resp = await client.get(candidate, **kwargs)
-        resp.raise_for_status()
-        if not _is_blank_art(resp.content):
-            return resp.content
+        content = await _read_art_response(client, candidate, **kwargs)
+        if not _is_blank_art(content):
+            return content
         logger.warning(f"Blank image from {candidate}")
     raise BlankArtError(url)
 
@@ -1132,6 +1169,8 @@ def _downscale_original_art(content: bytes, max_width: int) -> tuple[bytes, bool
     aspect ratio and EXIF orientation.  Never upscales.  Returns
     ``(bytes, was_resized)``.  Runs on a worker thread via ``asyncio.to_thread``."""
     with Image.open(io.BytesIO(content)) as source:
+        if source.width * source.height > _MAX_ART_PIXELS:
+            raise ValueError(f"Artwork pixel count {source.width}x{source.height} exceeds limit")
         image_format = source.format or "JPEG"
         transposed = ImageOps.exif_transpose(source)
         if transposed.width <= max_width:

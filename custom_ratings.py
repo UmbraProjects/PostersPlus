@@ -126,20 +126,55 @@ def parse_rating(body: bytes) -> tuple[float, float] | None:
     return round(value / scale * 100, 2), float(scale)
 
 
+_MAX_BODY_BYTES = 16 * 1024
+
+
 async def _fetch(client, source: str, url: str):
     """(0-100 value, scale); None when the source answered without one (a
     redirect too); _ERROR when it didn't answer (timeout, network, 5xx, 429).
-    Logged by slug, never by URL: it may carry a key."""
+    Logged by slug, never by URL: it may carry a key.
+
+    Requests uncompressed bodies and caps streamed bytes at _MAX_BODY_BYTES
+    so a misbehaving or compromised endpoint cannot trigger memory exhaustion
+    (including httpx <= 0.29.0 stacked-encoding / decompression bombs)."""
+    headers = {"Accept-Encoding": "identity"}
+
+    async def _do_fetch():
+        if hasattr(client, "stream"):
+            async with client.stream("GET", url, follow_redirects=False, headers=headers) as resp:
+                if resp.status_code != 200:
+                    return resp.status_code, b""
+                declared = resp.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > _MAX_BODY_BYTES:
+                    return -1, b""
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > _MAX_BODY_BYTES:
+                        return -1, b""
+                    chunks.append(chunk)
+                return 200, b"".join(chunks)
+        resp = await client.get(url, follow_redirects=False, headers=headers)
+        if resp.status_code != 200:
+            return resp.status_code, b""
+        if len(resp.content) > _MAX_BODY_BYTES:
+            return -1, b""
+        return 200, resp.content
+
     try:
         logger.info(f"External API Call: custom rating source {source}")
-        resp = await asyncio.wait_for(client.get(url, follow_redirects=False), _TIMEOUT)
+        status, body = await asyncio.wait_for(_do_fetch(), _TIMEOUT)
     except Exception as exc:
         logger.debug(f"Custom rating source {source} failed: {type(exc).__name__}")
         return _ERROR
-    if resp.status_code != 200:
-        logger.debug(f"Custom rating source {source} answered HTTP {resp.status_code}")
-        return _ERROR if resp.status_code >= 500 or resp.status_code == 429 else None
-    return parse_rating(resp.content)
+    if status == -1:
+        logger.warning(f"Custom rating source {source} response exceeded {_MAX_BODY_BYTES} bytes")
+        return None
+    if status != 200:
+        logger.debug(f"Custom rating source {source} answered HTTP {status}")
+        return _ERROR if status >= 500 or status == 429 else None
+    return parse_rating(body)
 
 
 async def _rating(client, source: str, url: str):

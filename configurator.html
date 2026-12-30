@@ -5473,9 +5473,9 @@ async function fetchServerCaps() {
     if (trField && trHint) {
       if (serverCaps.trending_fetch_time) {
         trField.style.display = '';
-        const t = serverCaps.trending_fetch_time;
-        const tz = serverCaps.trending_fetch_timezone || 'UTC';
-        const hr = serverCaps.trending_next_refresh_hours;
+        const t = escHtml(serverCaps.trending_fetch_time);
+        const tz = escHtml(serverCaps.trending_fetch_timezone || 'UTC');
+        const hr = escHtml(serverCaps.trending_next_refresh_hours);
         trHint.innerHTML = `Refreshes occur at <strong>${t}</strong> (${tz}).<br>Next refresh is in <strong>${hr} hours</strong>.`;
       } else {
         trField.style.display = 'none';
@@ -11374,7 +11374,7 @@ function openReportModal() {
   document.getElementById('report-subject').textContent =
     document.getElementById('selected-title')?.textContent || '';
   document.getElementById('report-cats').innerHTML = Object.entries(cats).map(([k, label]) =>
-    `<label><input type="radio" name="report-cat" value="${k}" onchange="_reportValidate()">${label}</label>`).join('');
+    `<label><input type="radio" name="report-cat" value="${escHtml(k)}" onchange="_reportValidate()">${escHtml(label)}</label>`).join('');
   document.getElementById('report-note').value = '';
   document.getElementById('report-note').oninput = _reportValidate;
   const msg = document.getElementById('report-msg');

@@ -8640,6 +8640,10 @@ def _decode_addon_cfg(segment: str) -> list[tuple[str, str]]:
 
 # On a response built from _public_base without PUBLIC_URL set.
 _FORWARDED_VARY = "Host, X-Forwarded-Host, X-Forwarded-Proto"
+_VALID_HOST_RE = re.compile(
+    r"^(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::\d{1,5})?$"
+)
 
 
 def _public_base(request: Request) -> str:
@@ -8647,15 +8651,27 @@ def _public_base(request: Request) -> str:
 
     PUBLIC_URL when the operator set one.  Otherwise the forwarded headers:
     behind a reverse proxy the request itself looks like plain http on an
-    internal host.  They are trusted only for this, and the response carries
-    a Vary on them (see trending_addon), because a shared cache that ignored
-    them could hand one client's forged host to everyone.
+    internal host.  Both scheme and host are validated so forged forwarded
+    headers cannot inject arbitrary schemes, paths, or userinfo into catalog
+    poster URLs.  The response also carries a Vary on them (see trending_addon).
     """
     if _cfg.PUBLIC_URL:
         return _cfg.PUBLIC_URL
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host")
-            or request.url.netloc).split(",")[0].strip()
+    raw_proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip().lower()
+    proto = raw_proto if raw_proto in ("http", "https") else (
+        request.url.scheme if request.url.scheme in ("http", "https") else "http"
+    )
+    host = ""
+    for candidate in (
+        (request.headers.get("x-forwarded-host") or "").split(",")[0].strip(),
+        (request.headers.get("host") or "").split(",")[0].strip(),
+        request.url.netloc,
+    ):
+        if candidate and _VALID_HOST_RE.fullmatch(candidate):
+            host = candidate
+            break
+    if not host:
+        host = request.url.netloc or "localhost"
     return f"{proto}://{host}"
 
 
@@ -10742,10 +10758,11 @@ async def get_configurator(request: Request, access_key: str = "", reload: str =
     if not _configurator_key_ok(access_key):
         raise HTTPException(status_code=403, detail="Unauthorized. Provide ?access_key=<key>")
     # ?reload=1 re-reads configurator.html from disk — useful while iterating on
-    # the UI without restarting the container.  Gated on the access key so it's
-    # not a public DoS vector via disk re-reads.
+    # the UI without restarting the container.  Gated on ADMIN_KEY (X-Admin-Key)
+    # so public-instance visitors cannot trigger repeated disk reads / hashing.
     global _configurator_html
     if reload:
+        await _admin._authorise(request, request.headers.get("x-admin-key", ""))
         _configurator_html = _load_configurator_html()
         logger.info("Configurator HTML reloaded from disk")
 
@@ -14378,6 +14395,7 @@ def _backdrop_redirect_url(path: str | None, max_width: int | None = None) -> st
 
 
 _backdrop_proxy_sem: "asyncio.Semaphore | None" = None
+_backdrop_inflight: dict[tuple[str, int | None], "asyncio.Task[bytes]"] = {}
 
 
 def _get_backdrop_semaphore() -> asyncio.Semaphore:
@@ -14387,8 +14405,40 @@ def _get_backdrop_semaphore() -> asyncio.Semaphore:
     return _backdrop_proxy_sem
 
 
+async def _fetch_backdrop_coalesced(
+    client: httpx.AsyncClient,
+    path: str,
+    max_width: int | None,
+) -> bytes:
+    """Coalesce concurrent fetches/resizes of the same backdrop and shed load
+    after POSTER_RENDER_QUEUE_TIMEOUT so cold bursts cannot pile up work."""
+    key = (path, max_width)
+    task = _backdrop_inflight.get(key)
+    if task is None:
+        async def _run() -> bytes:
+            sem = _get_backdrop_semaphore()
+            if not await _acquire_render_slot(sem):
+                raise _RenderBusy()
+            try:
+                return await fetch_original_art_bytes(client, path, max_width=max_width)
+            finally:
+                sem.release()
+
+        task = asyncio.create_task(_run())
+        _backdrop_inflight[key] = task
+
+        def _cleanup(t: asyncio.Task) -> None:
+            if _backdrop_inflight.get(key) is t:
+                _backdrop_inflight.pop(key, None)
+            if not t.cancelled():
+                t.exception()
+
+        task.add_done_callback(_cleanup)
+    return await asyncio.shield(task)
+
+
 def _backdrop_cache_headers(*, etag: str | None = None) -> dict[str, str]:
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = {"X-Content-Type-Options": "nosniff"}
     if etag:
         headers["ETag"] = etag
     if _cfg.DISABLE_COMPOSITE_CACHE:
@@ -14671,8 +14721,10 @@ async def get_backdrop(
             # Operator-uploaded custom: art lives locally on disk; serve directly.
             content = await fetch_original_art_bytes(client, _bd_path, max_width=None)
         else:
-            async with _get_backdrop_semaphore():
-                content = await fetch_original_art_bytes(client, _bd_path, max_width=max_width)
+            try:
+                content = await _fetch_backdrop_coalesced(client, _bd_path, max_width)
+            except _RenderBusy:
+                return _render_busy_response()
         media_type = _artwork_media_type(_bd_path, content)
         etag = _poster_etag(content)
         headers = _backdrop_cache_headers(etag=etag)
@@ -14695,6 +14747,9 @@ async def get_backdrop(
         raise HTTPException(status_code=502, detail=f"Upstream error {status}")
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Backdrop file not found")
+    except ValueError as exc:
+        logger.warning(f"Backdrop image rejected for {tmdb_id}: {exc}")
+        raise HTTPException(status_code=502, detail="Upstream backdrop image unusable")
     except Exception as exc:
         if type(exc).__name__ == "BlankArtError":
             raise HTTPException(status_code=404, detail="Backdrop image is blank")

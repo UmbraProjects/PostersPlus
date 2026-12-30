@@ -358,6 +358,7 @@ _MONO_KNOCK = {"rt_lettered": "white", "rt_upright": "white", "rt_spilled": "whi
 
 
 _MAX_ICON_SIDE = 2048
+_MAX_ICON_BYTES = 2 * 1024 * 1024
 
 
 def _custom_icon(key: str) -> Image.Image | None:
@@ -369,6 +370,8 @@ def _custom_icon(key: str) -> Image.Image | None:
     try:
         m = custom_ratings.ICON.match(icon)
         body = base64.b64decode(icon[m.end():], validate=True)
+        if len(body) > _MAX_ICON_BYTES:
+            raise ValueError(f"icon exceeds {_MAX_ICON_BYTES} bytes")
         if m.group(1) == "svg+xml":
             import cairosvg
             body = cairosvg.svg2png(bytestring=body, output_height=_WORK_H)

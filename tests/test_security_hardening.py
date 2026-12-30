@@ -2,19 +2,26 @@
 no request parameter or setting can be turned into a crash or an outsized
 render."""
 
+import asyncio
+import io
 import logging
 import time
 import unittest
 from unittest import mock
 
 import httpx
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from PIL import Image
+from starlette.requests import Request
 
 import admin
+import custom_ratings
 import main
 import quality
 import settings
+import tmdb
 import watchlist
 
 
@@ -263,6 +270,151 @@ class SettingsFiniteTests(unittest.TestCase):
                 with self.subTest(setting=setting.key, raw=raw), self.assertRaises(ValueError):
                     settings.normalise(setting, raw)
         self.assertEqual(settings.normalise(bounded, "2.5"), "2.5")
+
+
+def _make_request(path: str, query: str = "", headers: dict[str, str] | None = None,
+                  scheme: str = "http", host: str = "posters.example.com") -> Request:
+    raw_headers = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    if not any(k == b"host" for k, _ in raw_headers):
+        raw_headers.append((b"host", host.encode()))
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "scheme": scheme,
+        "server": (host.split(":")[0], 80),
+        "client": ("203.0.113.10", 12345),
+        "path": path,
+        "query_string": query.encode(),
+        "headers": raw_headers,
+    }
+    return Request(scope)
+
+
+class PublicBaseHeaderValidationTests(unittest.TestCase):
+    def test_valid_forwarded_headers_are_accepted(self):
+        with mock.patch.object(main._cfg, "PUBLIC_URL", ""):
+            req = _make_request("/", headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "posters.myaio.xyz:8443",
+            })
+            self.assertEqual(main._public_base(req), "https://posters.myaio.xyz:8443")
+
+            req_v6 = _make_request("/", headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "[::1]:8000",
+            })
+            self.assertEqual(main._public_base(req_v6), "https://[::1]:8000")
+
+    def test_malicious_forwarded_proto_and_host_are_rejected(self):
+        with mock.patch.object(main._cfg, "PUBLIC_URL", ""):
+            for bad_proto in ("javascript", "evil.com/x#", "https\r\nx:y", "ftp"):
+                req = _make_request("/", headers={"X-Forwarded-Proto": bad_proto})
+                self.assertEqual(main._public_base(req), "http://posters.example.com")
+
+            for bad_host in (
+                "evil.com/steal?x=",
+                "user:pass@evil.com",
+                "evil.com#frag",
+                "evil.com host",
+                "../etc/passwd",
+            ):
+                req = _make_request("/", headers={"X-Forwarded-Host": bad_host})
+                self.assertEqual(main._public_base(req), "http://posters.example.com")
+
+
+class ConfiguratorReloadGatingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reload_requires_admin_key_even_on_public_instance(self):
+        with mock.patch.object(main._cfg, "ACCESS_KEY", ""), \
+                mock.patch.object(admin, "ADMIN_KEY", ""), \
+                mock.patch.object(main, "_load_configurator_html") as loader:
+            with self.assertRaises(HTTPException) as ctx:
+                await main.get_configurator(_make_request("/", "reload=1"), reload="1")
+            self.assertEqual(ctx.exception.status_code, 403)
+            loader.assert_not_called()
+
+        with mock.patch.object(main._cfg, "ACCESS_KEY", ""), \
+                mock.patch.object(admin, "ADMIN_KEY", "supersecretadminkey"), \
+                mock.patch.object(admin, "_FAIL_DELAY", 0.0), \
+                mock.patch.dict(admin._failures, {}, clear=True), \
+                mock.patch.dict(admin._lockouts, {}, clear=True), \
+                mock.patch.object(main, "_load_configurator_html", return_value="<html>ok</html>") as loader:
+            with self.assertRaises(HTTPException) as bad:
+                await main.get_configurator(_make_request("/", "reload=1"), reload="1")
+            self.assertEqual(bad.exception.status_code, 401)
+            loader.assert_not_called()
+
+            ok = await main.get_configurator(
+                _make_request("/", "reload=1", headers={"X-Admin-Key": "supersecretadminkey"}),
+                reload="1",
+            )
+            self.assertEqual(ok.status_code, 200)
+            loader.assert_called_once()
+
+
+class BackdropHardeningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_backdrop_coalesces_concurrent_fetches_and_sets_nosniff(self):
+        im_src = Image.new("RGB", (1600, 900), (30, 80, 120))
+        im_src.paste((210, 160, 60), (0, 0, 800, 900))
+        buf = io.BytesIO()
+        im_src.save(buf, format="JPEG")
+        img_bytes = buf.getvalue()
+
+        calls = 0
+
+        async def slow_fetch(client, path, max_width=None):
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0.05)
+            return img_bytes
+
+        main._backdrop_inflight.clear()
+        with mock.patch.object(main, "fetch_original_art_bytes", side_effect=slow_fetch):
+            r1, r2, r3 = await asyncio.gather(
+                main._fetch_backdrop_coalesced(None, "/bd.jpg", 1280),
+                main._fetch_backdrop_coalesced(None, "/bd.jpg", 1280),
+                main._fetch_backdrop_coalesced(None, "/bd.jpg", 1280),
+            )
+        self.assertEqual(calls, 1)
+        self.assertEqual(r1, img_bytes)
+        self.assertEqual(r2, img_bytes)
+        self.assertEqual(r3, img_bytes)
+        self.assertEqual(main._backdrop_cache_headers()["X-Content-Type-Options"], "nosniff")
+
+    async def test_backdrop_sheds_load_on_queue_timeout(self):
+        main._backdrop_inflight.clear()
+        with mock.patch.object(main, "_acquire_render_slot", new=mock.AsyncMock(return_value=False)):
+            with self.assertRaises(main._RenderBusy):
+                await main._fetch_backdrop_coalesced(None, "/busy.jpg", 1280)
+
+    async def test_read_art_response_rejects_oversized_body(self):
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * 1024))
+        async with httpx.AsyncClient(transport=transport) as client:
+            with mock.patch.object(tmdb, "_MAX_ART_BYTES", 256):
+                with self.assertRaises(ValueError):
+                    await tmdb._read_art_response(client, "https://image.tmdb.org/t/p/original/big.jpg")
+
+
+class CustomRatingsAndSvgHardeningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_custom_ratings_requests_identity_and_caps_body_size(self):
+        seen_headers = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_headers.update(dict(request.headers))
+            if "oversize" in str(request.url):
+                return httpx.Response(200, content=b" " * (custom_ratings._MAX_BODY_BYTES + 128))
+            return httpx.Response(200, json={"value": 8.0, "scale": 10})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            ok = await custom_ratings._fetch(client, "myscore", "https://ratings.example/ok")
+            self.assertEqual(ok, (80.0, 10.0))
+            self.assertEqual(seen_headers.get("accept-encoding"), "identity")
+
+            too_big = await custom_ratings._fetch(client, "myscore", "https://ratings.example/oversize")
+            self.assertIsNone(too_big)
+
+    def test_rasterize_svg_rejects_oversized_input(self):
+        giant = b"<svg>" + b"a" * (tmdb._MAX_SVG_BYTES + 1) + b"</svg>"
+        self.assertIsNone(tmdb._rasterize_svg(giant))
 
 
 if __name__ == "__main__":
