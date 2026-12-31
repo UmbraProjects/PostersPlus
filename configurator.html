@@ -3417,6 +3417,20 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
                   <option value="mono">Mono</option>
                 </select>
               </div>
+              <div class="field" id="rating-badge-spacing-field" style="display:none;">
+                <label class="field-label" data-tip="Gap between badge entries, as a share of the text size. 0 puts them touching, 3 leaves a wide gap; 0.55 is the default.">Badge Spacing</label>
+                <div class="range-row">
+                  <input type="range" id="cfg-rating-badge-spacing" min="0" max="3" step="0.05" value="0.55" oninput="updateRange(this,'rng-rbsp'); build(); queuePreviewReload()">
+                  <span class="range-val" id="rng-rbsp">0.55</span>
+                </div>
+              </div>
+              <div class="toggle-row" id="rating-badge-spacing-auto-row" style="display:none;">
+                <span class="toggle-label" data-tip="Spread the entries evenly across the row instead of using the slider: Bingecat-style from edge to edge. On Minimalist or landscape's Info Line it spreads them only when the badges stand alone.">Auto Spacing</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="tog-rating-badge-spacing-auto" onchange="updateRatingBadgeSpacingFields(); build(); queuePreviewReload()">
+                  <div class="toggle-track"><div class="toggle-thumb"></div></div>
+                </label>
+              </div>
             </div>
           </div>        </div>
 
@@ -6922,6 +6936,30 @@ function ratingBadgesParam(landscape = false) {
     .map(id => kinds[id] !== undefined ? `${id}:${kinds[id].replace('fs', 'a')}` : id).join(',');
 }
 
+// rating_badge_spacing: "auto" when Auto Spacing is on, otherwise a gap factor
+// ("0.55" default, omitted at default).  Both controls stand for the one
+// parameter (see _sharedFromParams).
+function ratingBadgeSpacingValue(shared) {
+  if (shared['tog-rating-badge-spacing-auto'] === true || shared['tog-rating-badge-spacing-auto'] === 'true')
+    return 'auto';
+  const raw = Number(shared['cfg-rating-badge-spacing']);
+  const v = Number.isFinite(raw) ? Math.max(0, Math.min(3, raw)) : 0.55;
+  return Math.abs(v - 0.55) > 1e-9 ? v.toFixed(2) : '';
+}
+function ratingBadgeSpacingFromParam(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'auto') return { auto: true, spacing: '0.55' };
+  const n = Number(s);
+  const spacing = s !== '' && Number.isFinite(n) ? Math.max(0, Math.min(3, n)).toFixed(2) : '0.55';
+  return { auto: false, spacing };
+}
+function updateRatingBadgeSpacingFields() {
+  const hasSites = !!vEl(rbSitesId());
+  document.getElementById('rating-badge-spacing-auto-row').style.display = hasSites ? '' : 'none';
+  document.getElementById('rating-badge-spacing-field').style.display =
+    hasSites && !c('tog-rating-badge-spacing-auto') ? '' : 'none';
+}
+
 // The narrowed kinds of an imported rating_badges value, as the hidden field
 // keeps them ("imdb:mt,kitsu:fs").
 function ratingBadgeKindsFrom(raw) {
@@ -8018,6 +8056,9 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
       params.set('landscape_rating_badge_max', _rbMax < ratingBadgeSources(_lSites).length ? _rbMax : 0);
       params.set('landscape_rating_badge_scale', lShared['cfg-rating-badge-scale'] === 'normalized' ? 'normalized' : 'native');
       params.set('landscape_rating_badge_style', lShared['cfg-rating-badge-style'] === 'mono' ? 'mono' : 'color');
+      // Written even at the default: on a dual URL an absent landscape_ value
+      // falls back to the portrait one (omitServerDefaults drops it if equal).
+      params.set('landscape_rating_badge_spacing', ratingBadgeSpacingValue(lShared) || '0.55');
     }
     // Only meaningful with a tinted band — there is nothing to link otherwise.
     if (['tog-vignette-color-top', 'tog-vignette-color-bottom'].some(id => lShared[id] === true || lShared[id] === 'true'))
@@ -8128,6 +8169,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
         params.set('rating_badge_max', _rbMax);
       if (pShared['cfg-rating-badge-scale'] === 'normalized') params.set('rating_badge_scale', 'normalized');
       if (pShared['cfg-rating-badge-style'] === 'mono') params.set('rating_badge_style', 'mono');
+      const _rbSpacing = ratingBadgeSpacingValue(pShared);
+      if (_rbSpacing) params.set('rating_badge_spacing', _rbSpacing);
     }
     const _rtcEl = document.getElementById('cfg-rtc-m' + ratingMode);
     const _rtc = _rtcEl ? _rtcEl.value.trim() : '';
@@ -9632,6 +9675,7 @@ function updateRatingBadgeRows() {
   // in front of the score to style at all (see _updateMinimalistRows).
   const lBadges = c('tog-landscape-rating-badges') && !!vEl(rbSitesId(true));
   _hideOptions('cfg-landscape-rating-sep', lBadges ? ['star', 'pip_star', 'bullet_star'] : []);
+  updateRatingBadgeSpacingFields();
 }
 
 // The text colour is the dark pills'; the glass picks its own ink.
@@ -10009,6 +10053,10 @@ const _SHARED_PARAM = {
   'cfg-rating-badge-max':       'rating_badge_max',
   'cfg-rating-badge-scale':     'rating_badge_scale',
   'cfg-rating-badge-style':     'rating_badge_style',
+  // One parameter, two controls (the slider and Auto Spacing); handled in
+  // _sharedFromParams.
+  'cfg-rating-badge-spacing':       'rating_badge_spacing',
+  'tog-rating-badge-spacing-auto':  'rating_badge_spacing',
   'cfg-meta-order':             'meta_order',
   'cfg-sash-priority':          'sash_priority',
   // The trending ribbon's text colour on landscape.  Never falls back: the
@@ -10141,6 +10189,13 @@ function _sharedFromParams(p, shape) {
       const hex = /^[0-9a-fA-F]{6}$/.test(gc);
       out[id] = id === 'cfg-glow-color-mode' ? (gc.toLowerCase() === 'match' ? 'match' : hex ? 'custom' : defaults[id])
                                              : (hex ? gc.toUpperCase() : defaults[id]);
+      continue;
+    }
+    if (param === 'rating_badge_spacing') {
+      // One parameter, two controls: the gap slider and Auto Spacing.
+      if (raw === null || raw === undefined) { out[id] = defaults[id]; continue; }
+      const sp = ratingBadgeSpacingFromParam(raw);
+      out[id] = id === 'tog-rating-badge-spacing-auto' ? sp.auto : sp.spacing;
       continue;
     }
     if (raw === null || raw === undefined || !el) { out[id] = defaults[id]; continue; }
@@ -10802,6 +10857,7 @@ function updateRatingFields() {
   document.getElementById('rating-badge-max-field').style.display =
     ratingBadgeSources(vEl(rbSitesId())).length > 1 ? '' : 'none';
   document.getElementById('rating-badge-style-field').style.display = vEl(rbSitesId()) ? '' : 'none';
+  updateRatingBadgeSpacingFields();
   // The line's own controls, which the Bar replaces.  (The Rating Bar's line
   // still prints the score.)
   const lMode = vEl('cfg-landscape-rating-mode') || 'line';
@@ -11905,6 +11961,11 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
     _setEl('cfg-rating-badge-max', ['1', '2', '3', '4', '5'].includes(p.get('rating_badge_max')) ? p.get('rating_badge_max') : '0');
     _setEl('cfg-rating-badge-style', p.get('rating_badge_style') === 'mono' ? 'mono' : 'color');
     buildRatingBadgeList();
+  }
+  if (p.has('rating_badge_spacing')) {
+    const _rbsp = ratingBadgeSpacingFromParam(p.get('rating_badge_spacing'));
+    _setEl('tog-rating-badge-spacing-auto', _rbsp.auto);
+    _setEl('cfg-rating-badge-spacing', _rbsp.spacing);
   }
   if (p.has('bar_style'))           { _setEl('cfg-bar-style',  p.get('bar_style')); _updateBarRatingRows(); }
   if (p.has('bar_accent'))            _setEl('cfg-bar-accent', p.get('bar_accent'));

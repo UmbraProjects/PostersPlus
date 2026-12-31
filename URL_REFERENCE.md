@@ -300,6 +300,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_rating_badge_list` | `_rbl` |
 | `landscape_rating_badge_max` | `_rbm` |
 | `landscape_rating_badge_scale` | `_rbs` |
+| `landscape_rating_badge_spacing` | `_rbsp` |
 | `landscape_rating_badge_style` | `_rbst` |
 | `landscape_rating_badges` | `_rb` |
 | `landscape_rating_mode` | `_rmo` |
@@ -376,6 +377,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `rating_badge_kinds` | `rbk` |
 | `rating_badge_max` | `rbm` |
 | `rating_badge_scale` | `rbs` |
+| `rating_badge_spacing` | `rbsp` |
 | `rating_badge_style` | `rbst` |
 | `rating_badges` | `rb` |
 | `rating_display_mode` | `rdm` |
@@ -628,6 +630,7 @@ The operator can add rating sources of their own with `CUSTOM_RATING_SOURCES`, a
 - Rotten Tomatoes shows a fresh tomato or a splat, and the Popcornmeter an upright or spilled bucket, split at 60% as on the site. Roger Ebert, which publishes no logo, is a thumbs-up.
 - `rating_badge_style=mono` draws every badge in the colour of the text beside it, as a solid shape with the logo cut out (Rotten Tomatoes as a tomato with "RT" cut out of it), so a tinted vignette can't clash with a logo's colours. The default `color` keeps each site's own.
 - `rating_badge_scale=native` (default) prints each score the way the site does (`7.8`, `92%`, `3.9`). `normalized` puts them on the weighted score's scale, following the mode's out-of-10 switch.
+- `rating_badge_spacing` sets the gap between badge entries as a fraction of the row's font size, from `0` (touching) to `3` (wide), default `0.55`. `rating_badge_spacing=auto` spreads the entries evenly across the row instead: in Clean, Minimalist (when the badges stand alone), the Bar (from padding to padding, with or without its year/genre label), and landscape's Info Line when the badges are the only thing on it. Alone on the Bar the badges already spread evenly. Landscape has its own `landscape_rating_badge_spacing` (`_rbsp`), falling back to the portrait value.
 - The Rating Bar (`1`), Minimalist's Year layout and the Bar's year-only or sash labels (`bar_append=year` / `sash`) print no score, so they draw no badges. Neither does landscape, nor a hidden rating.
 
 `meta_order` sets the order genre, year and rating print in, as all three names comma-separated (`year,genre,rating`), in every mode and shape that prints more than one of them; a field a mode doesn't print is skipped, and without it each mode keeps its own order. A score that comes first carries its own ★ where its style uses one. In Minimalist's Split layout the score keeps its own margin: the right one, or the left when it comes first. Rating badges follow the score's place. `landscape_meta_order` sets landscape's own, falling back to `meta_order`.

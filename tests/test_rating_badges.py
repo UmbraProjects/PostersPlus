@@ -113,6 +113,23 @@ class ParseTests(unittest.TestCase):
         self.assertIn("rating_badges", main._render_config_signature(
             main.build_request_config({"rating_badges": "imdb"})))
 
+    def test_spacing_parses_canonically_and_keys_only_when_not_the_default(self):
+        for raw, want in (("auto", "auto"), ("AUTO", "auto"), ("1.2", "1.20"),
+                          ("0", "0.00"), ("9", "3.00"), ("-2", "0.00"), ("x", "0.55"), (None, "0.55")):
+            with self.subTest(raw=raw):
+                self.assertEqual(rb.normalize_spacing(raw), want)
+        self.assertEqual(main.build_request_config({}).rating_badge_spacing, "0.55")
+        self.assertEqual(main.build_request_config({"rating_badge_spacing": "0.550"}).rating_badge_spacing, "0.55")
+        self.assertNotIn("rating_badge_spacing", main._render_config_signature(main.build_request_config({})))
+        self.assertIn("rating_badge_spacing", main._render_config_signature(
+            main.build_request_config({"rating_badge_spacing": "auto"})))
+        # Landscape's own falls back to the portrait's when absent.
+        self.assertEqual(main.build_request_config(
+            {"shape": "landscape", "rating_badge_spacing": "auto"}).rating_badge_spacing, "auto")
+        self.assertEqual(main.build_request_config(
+            {"shape": "landscape", "rating_badge_spacing": "auto",
+             "landscape_rating_badge_spacing": "1.2"}).rating_badge_spacing, "1.20")
+
 
 class ScoreTests(unittest.TestCase):
     def test_entries_follow_the_chosen_order_and_skip_missing(self):
@@ -214,6 +231,21 @@ class RunTests(_AssetDir):
         run = rb.rating_run([("imdb", 8.4)], 20, "native", False)
         self.assertEqual(run, [("text", "8.4")])
 
+    def test_spacing_sets_the_entry_gap_and_auto_fills_the_budget(self):
+        self.install_marks()
+        measure = lambda text: len(text) * 10.0
+        items = [("imdb", 8.4), ("tomatoes", 92.0), ("tmdb", 81.0)]
+        fixed = rb.rating_run(items, 20, "native", False, spacing="1.50")
+        self.assertEqual([round(v, 2) for k, v in fixed if k == "gap"],
+                         [6.4, 30.0, 6.4, 30.0, 6.4])
+        self.assertEqual(rb.rating_run(items, 20, "native", False, spacing="0.00"),
+                         rb.rating_run(items, 20, "native", False, spacing="0"))
+        auto = rb.fit_run(items, 20, "native", False, "color", "auto", 500, measure)
+        self.assertAlmostEqual(rb.run_width(auto, measure), 500)
+        gaps = [v for k, v in auto if k == "gap"]
+        self.assertGreater(gaps[1], 20 * rb._ENTRY_GAP)
+        self.assertEqual(gaps[1], gaps[3])   # even between entries
+
 
 class MonoTests(_AssetDir):
     def test_style_parses(self):
@@ -306,6 +338,26 @@ class RenderTests(_AssetDir):
         for kw in cases:
             with self.subTest(**kw):
                 np.testing.assert_array_equal(self.render(**kw), self.render(rating_badges="imdb", **kw))
+
+    def span(self, im):
+        cols = np.flatnonzero(((im[..., 0] > 190) & (im[..., 1] < 80) & (im[..., 2] < 60)).any(axis=0))
+        return int(cols[-1] - cols[0]) if len(cols) else 0
+
+    def test_spacing_slider_and_auto_spacing_spread_the_row(self):
+        kw = {"rating_display_mode": 2, "hide_genre": True, "rating_badges": "imdb,tomatoes,tmdb"}
+        default = self.span(self.render(**kw))
+        wide = self.span(self.render(rating_badge_spacing="1.5", **kw))
+        auto = self.span(self.render(rating_badge_spacing="auto", **kw))
+        self.assertGreater(wide, default)
+        self.assertGreater(auto, wide)
+
+    def test_minimalist_auto_spreads_only_when_the_badges_stand_alone(self):
+        kw = {"rating_display_mode": 3, "minimalist_append_mode": 2, "rating_badges": "imdb,tomatoes,tmdb"}
+        np.testing.assert_array_equal(self.render(rating_badge_spacing="auto", **kw),
+                                      self.render(**kw))
+        alone = {**kw, "hide_genre": True, "hide_year": True}
+        self.assertGreater(self.span(self.render(rating_badge_spacing="auto", **alone)),
+                           self.span(self.render(**alone)))
 
     def test_badges_that_do_not_fit_are_dropped_from_the_end(self):
         kw = {"rating_display_mode": 2, "numeric_score_font_size_ratio": 0.05}

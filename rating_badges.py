@@ -594,25 +594,121 @@ _BADGE_ROW   = 0.95   # badge row height, of the font size
 _SCORE_GAP   = 0.32   # badge → its score, of the font size
 _ENTRY_GAP   = 0.55   # one score → the next badge, of the font size
 
+# The URL setting rating_badge_spacing: a gap between entries as a fraction of
+# the row's font size (0–3, default _ENTRY_GAP), or "auto" to spread them
+# evenly across the row.  The default is spelled out so the configurator and
+# /server-caps share one value.
+SPACING_DEFAULT = f"{_ENTRY_GAP:.2f}"
+SPACING_AUTO = "auto"
+SPACING_MIN = 0.0
+SPACING_MAX = 3.0
+
+
+def normalize_spacing(raw) -> str:
+    """rating_badge_spacing in canonical spelling: "auto" or the numeric gap
+    rounded to 2 places and clamped to [SPACING_MIN, SPACING_MAX].  Anything
+    unparseable is the default, as a typo in a URL cannot fail a render."""
+    if isinstance(raw, str) and raw.strip().lower() == SPACING_AUTO:
+        return SPACING_AUTO
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return SPACING_DEFAULT
+    if value != value:   # NaN
+        return SPACING_DEFAULT
+    value = max(SPACING_MIN, min(SPACING_MAX, value))
+    return f"{value:.2f}"
+
+
+def spacing_is_auto(spacing) -> bool:
+    return isinstance(spacing, str) and spacing.strip().lower() == SPACING_AUTO
+
+
+def _spacing_gap(spacing) -> float:
+    """The fixed gap factor for *spacing*; auto builds at the default and is
+    stretched by fit_run when the line gives it a width."""
+    if spacing is None or spacing_is_auto(spacing):
+        return _ENTRY_GAP
+    try:
+        value = float(spacing)
+    except (TypeError, ValueError):
+        return _ENTRY_GAP
+    if value != value:
+        return _ENTRY_GAP
+    return max(SPACING_MIN, min(SPACING_MAX, value))
+
+
+def _entry_run(item: tuple[str, float], font_size: float, scale: str, out_of_10: bool,
+               mono: bool, row_h: int) -> list[tuple]:
+    """One badge and its score, with no gap before or after."""
+    provider, value = item
+    run: list[tuple] = []
+    im = badge(provider, value >= _RT_FRESH, row_h, mono)
+    if im is not None:
+        run += [("mono" if mono else "badge", im), ("gap", font_size * _SCORE_GAP)]
+    text = score_text(provider, value, scale, out_of_10)
+    if im is None and provider in CUSTOM_RATING_SOURCES:
+        text = f"{CUSTOM_RATING_SOURCES[provider]['name']} {text}"
+    run.append(("text", text))
+    return run
+
 
 def rating_run(items: list[tuple[str, float]], font_size: float, scale: str,
-               out_of_10: bool, style: str = "color") -> list[tuple]:
+               out_of_10: bool, style: str = "color", spacing=None) -> list[tuple]:
     """The pieces for *items*.  A badge whose mark isn't on disk falls back
     to the provider's score alone rather than dropping the score.  A mono
-    badge is a ("mono", white mark) piece, drawn in the text's colour."""
+    badge is a ("mono", white mark) piece, drawn in the text's colour.
+
+    *spacing* is rating_badge_spacing's value: a gap factor (default
+    _ENTRY_GAP) or "auto" for the default gap, which fit_run stretches to
+    fill a given width."""
     mono = style == "mono"
     row_h = max(4, round(font_size * _BADGE_ROW))
+    gap = font_size * _spacing_gap(spacing)
     run: list[tuple] = []
-    for i, (provider, value) in enumerate(items):
+    for i, item in enumerate(items):
         if i:
-            run.append(("gap", font_size * _ENTRY_GAP))
-        im = badge(provider, value >= _RT_FRESH, row_h, mono)
-        if im is not None:
-            run += [("mono" if mono else "badge", im), ("gap", font_size * _SCORE_GAP)]
-        text = score_text(provider, value, scale, out_of_10)
-        if im is None and provider in CUSTOM_RATING_SOURCES:
-            text = f"{CUSTOM_RATING_SOURCES[provider]['name']} {text}"
-        run.append(("text", text))
+            run.append(("gap", gap))
+        run += _entry_run(item, font_size, scale, out_of_10, mono, row_h)
+    return run
+
+
+def fit_run(items: list[tuple[str, float]], font_size: float, scale: str,
+            out_of_10: bool, style: str, spacing, budget: float, measure,
+            lead: float = 0.0) -> list[tuple]:
+    """The run for *items* that fits in *budget* beside *lead* px of other
+    text, dropping providers off the end.  With spacing="auto" the gaps
+    between entries expand so the run (plus *lead*) fills *budget* evenly,
+    never closer than the usual gap."""
+    if not spacing_is_auto(spacing) or not items:
+        n = len(items)
+        while True:
+            run = rating_run(items[:n], font_size, scale, out_of_10, style, spacing)
+            if n <= 1 or lead + run_width(run, measure) <= budget:
+                return run
+            n -= 1
+
+    mono = style == "mono"
+    row_h = max(4, round(font_size * _BADGE_ROW))
+    min_gap = font_size * _ENTRY_GAP
+    n = len(items)
+    while True:
+        entries = [_entry_run(item, font_size, scale, out_of_10, mono, row_h)
+                   for item in items[:n]]
+        width = sum(run_width(e, measure) for e in entries) + max(0, n - 1) * min_gap
+        if n <= 1 or lead + width <= budget:
+            break
+        n -= 1
+    if n > 1:
+        content = sum(run_width(e, measure) for e in entries)
+        gap = max(min_gap, (budget - lead - content) / (n - 1))
+    else:
+        gap = 0.0
+    run: list[tuple] = []
+    for i, entry in enumerate(entries):
+        if i:
+            run.append(("gap", gap))
+        run += entry
     return run
 
 
@@ -650,33 +746,33 @@ def draw_run(image: Image.Image, draw: ImageDraw.ImageDraw, run: list[tuple], x:
 
 
 def bar_center_run(items: list[tuple[str, float]], lead_text: str, rating_first: bool,
-                   scale: str, out_of_10: bool, style: str):
+                   scale: str, out_of_10: bool, style: str, spacing=None):
     """The Bar mode's center_run (ratings.draw_frosted_bar) for rating badges
     in the "★ score" part's place.  After the rest of the label (*lead_text*,
     drawn as given), or before it when the rating comes first: no "·" between,
     as the badge itself reads as the break.  Short of room, sites drop off the
     end.  With no other text, one run per badge, as many as fit with at
-    least the usual gap, for the bar to spread across itself."""
-    def fit(font_size, measure, budget, lead_w):
-        n = len(items)
-        while True:
-            run = rating_run(items[:n], font_size, scale, out_of_10, style)
-            if n <= 1 or lead_w + run_width(run, measure) <= budget:
-                return run
-            n -= 1
+    least the usual gap, for the bar to spread across itself.
 
+    *spacing* is rating_badge_spacing: a fixed gap factor, or "auto" to fill
+    the bar's width evenly (with a lead label the badges and label together
+    justify from padding to padding)."""
     def center_run(font_size, measure, budget):
         if not lead_text:
             runs = [rating_run([item], font_size, scale, out_of_10, style) for item in items]
-            gap = font_size * _ENTRY_GAP
+            gap = font_size * _spacing_gap(spacing)
             n = len(runs)
             while n > 1 and sum(run_width(r, measure) for r in runs[:n]) + (n - 1) * gap > budget:
                 n -= 1
             return runs[:n]
         if rating_first:
             tail = [("gap", font_size * 0.62), ("text", lead_text)]
-            return [fit(font_size, measure, budget, run_width(tail, measure)) + tail]
+            run = fit_run(items, font_size, scale, out_of_10, style, spacing, budget, measure,
+                          lead=run_width(tail, measure))
+            return [run + tail]
         lead = [("text", lead_text), ("gap", font_size * 0.62)]
-        return [lead + fit(font_size, measure, budget, run_width(lead, measure))]
+        run = fit_run(items, font_size, scale, out_of_10, style, spacing, budget, measure,
+                      lead=run_width(lead, measure))
+        return [lead + run]
 
     return center_run

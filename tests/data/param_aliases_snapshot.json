@@ -257,5 +257,7 @@
  "art_gain": "ag",
  "bottom_gradient_curve": "bgc",
  "logo_punch": "lpu",
- "logo_fit": "lfit"
+ "logo_fit": "lfit",
+ "rating_badge_spacing": "rbsp",
+ "landscape_rating_badge_spacing": "_rbsp"
 }
