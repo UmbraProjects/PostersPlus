@@ -341,6 +341,38 @@ class ShareSettingsTests(unittest.TestCase):
                     "rbKindSet", "ratingBadgeSources", "_rbPrefix", "rbSitesId", "rbKindsId",
                     "ratingBadgeKinds", "ratingBadgesParam", "ratingBadgeKindsFrom"))
 
+    def test_rating_badge_spacing_slider_and_auto_toggle_share_one_parameter(self):
+        self.run_share_js(r"""
+            const defaults = { 'cfg-rating-badge-spacing': '0.55',
+                               'tog-rating-badge-spacing-auto': false };
+            const controls = {
+              'cfg-rating-badge-spacing': { tagName: 'INPUT', type: 'range' },
+              'tog-rating-badge-spacing-auto': { tagName: 'INPUT', type: 'checkbox' },
+            };
+            function _sharedDefaults() { return defaults; }
+            const document = { getElementById: id => controls[id] || null };
+            let p = new URLSearchParams('rating_badge_spacing=auto');
+            let v = _sharedFromParams(p, 'portrait');
+            assert.equal(v['tog-rating-badge-spacing-auto'], true);
+            assert.equal(v['cfg-rating-badge-spacing'], '0.55');
+            p = new URLSearchParams('rating_badge_spacing=1.2');
+            v = _sharedFromParams(p, 'portrait');
+            assert.equal(v['tog-rating-badge-spacing-auto'], false);
+            assert.equal(v['cfg-rating-badge-spacing'], '1.20');
+            // A landscape URL falls back to the portrait value when its twin is absent.
+            p = new URLSearchParams('rating_badge_spacing=auto');
+            assert.equal(_sharedFromParams(p, 'landscape')['tog-rating-badge-spacing-auto'], true);
+            p = new URLSearchParams('rating_badge_spacing=auto&landscape_rating_badge_spacing=0.25');
+            v = _sharedFromParams(p, 'landscape');
+            assert.equal(v['tog-rating-badge-spacing-auto'], false);
+            assert.equal(v['cfg-rating-badge-spacing'], '0.25');
+            // Both controls write the one parameter: auto wins, else the clamped slider.
+            assert.equal(ratingBadgeSpacingValue(defaults), '');
+            assert.equal(ratingBadgeSpacingValue({ ...defaults, 'cfg-rating-badge-spacing': '1.5' }), '1.50');
+            assert.equal(ratingBadgeSpacingValue({ ...defaults, 'tog-rating-badge-spacing-auto': true }), 'auto');
+        """, extra=("_SHARED_PARAM", "_SHARED_NO_FALLBACK", "_sharedFromParams",
+                      "ratingBadgeSpacingFromParam", "ratingBadgeSpacingValue"))
+
     def test_only_explicit_public_origins_are_preserved(self):
         public = ["https://postersplus.cc", "https://postersplus.slokker.cc",
                   "https://postersplus.stremio.ru", "https://postersplus.elfhosted.com",

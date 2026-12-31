@@ -1031,7 +1031,8 @@ def _draw_bar(image: Image.Image, cfg, genre_label: str, release_year: str | Non
         center_run = rating_badges.bar_center_run(
             rating_items, visual(lead_sep.join(lead_parts)) if lead_parts else "",
             bool(keys) and keys[0] == "rating",
-            cfg.rating_badge_scale, cfg.bar_score_out_of_10, cfg.rating_badge_style)
+            cfg.rating_badge_scale, cfg.bar_score_out_of_10, cfg.rating_badge_style,
+            cfg.rating_badge_spacing)
 
     # Flush with the bottom edge: bar_bottom_inset is the portrait client
     # profile's crop compensation (primary_client), not a landscape setting.
@@ -1068,6 +1069,7 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
                      rating_items: list[tuple[str, float]] | None = None,
                      badge_scale: str = "native",
                      badge_style: str = "color",
+                     badge_spacing: str = "0.55",
                      snug: bool = False) -> tuple[int, int, int, int] | None:
     """`Genre • Year • 87`, right-aligned on the shared baseline.
 
@@ -1148,7 +1150,7 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
 
         def build_run(items) -> list:
             return rating_badges.rating_run(items, max(1, int(height * _INFO_FONT * scale)),
-                                            badge_scale, out_of_10, badge_style)
+                                            badge_scale, out_of_10, badge_style, badge_spacing)
         run = build_run(rating_items)
         score_text = score_text or "run"     # the part has to exist to hold it
 
@@ -1233,6 +1235,12 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
     while run is not None and len(rating_items) > 1 and total(parts) > limit:
         rating_items = rating_items[:-1]
         run = build_run(rating_items)
+    if (run is not None and rating_badges.spacing_is_auto(badge_spacing)
+            and len(parts) == 1 and parts[0] is score_part):
+        # Badges alone on the strip: auto spacing fills the room they have.
+        run = rating_badges.fit_run(
+            rating_items, max(1, int(height * _INFO_FONT * scale)),
+            badge_scale, out_of_10, badge_style, badge_spacing, limit, measure)
 
     # Drawn on a layer of its own so the strip's ink can cast one shadow —
     # the same pool the logo gets, for the same reason: the band is the
@@ -1598,7 +1606,8 @@ def _build_landscape(
             field_sep=getattr(cfg, "landscape_separator", "bullet"),
             align=info_col, order=getattr(cfg, "meta_order", ""), snug=info_center,
             rating_items=rating_items, badge_scale=getattr(cfg, "rating_badge_scale", "native"),
-            badge_style=getattr(cfg, "rating_badge_style", "color"), **where)
+            badge_style=getattr(cfg, "rating_badge_style", "color"),
+            badge_spacing=getattr(cfg, "rating_badge_spacing", "0.55"), **where)
         if before is not None:
             from main import greyscale_drawn
             greyscale_drawn(image, before, full=greyed)

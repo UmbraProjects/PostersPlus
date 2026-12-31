@@ -291,6 +291,9 @@ ALIASES: dict[str, str] = {
     "bottom_gradient_curve": "bgc",
     "logo_punch": "lpu",
     "logo_fit": "lfit",
+    # 2026-12-31: rating badges' spacing (a gap factor or "auto").
+    "rating_badge_spacing": "rbsp",
+    "landscape_rating_badge_spacing": "_rbsp",
 }
 
 LONG: dict[str, str] = {short: long for long, short in ALIASES.items()}

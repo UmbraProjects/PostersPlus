@@ -962,6 +962,9 @@ import certifications
 import custom_ratings
 import graphic_badges
 import rating_badges
+# Kept out of the RequestConfig class body, where the field rating_badges
+# shadows the module.
+_RATING_BADGE_SPACING_DEFAULT = rating_badges.SPACING_DEFAULT
 import trending_rank
 import trending_lists
 import trending_names
@@ -2245,6 +2248,9 @@ class RequestConfig:
     # "color": each site's own colours.  "mono": every badge in the text
     # colour beside it, so a tinted vignette or light bar can't clash.
     rating_badge_style:      str   = "color"
+    # Gap between badge entries as a fraction of the row's font size (0–3,
+    # default 0.55), or "auto" to spread them evenly across the row.
+    rating_badge_spacing:    str   = _RATING_BADGE_SPACING_DEFAULT
 
     logo_max_w_ratio:   float = field(default_factory=lambda: _cfg.LOGO_MAX_W_RATIO)
     logo_max_h_ratio:   float = field(default_factory=lambda: _cfg.LOGO_MAX_H_RATIO)
@@ -2728,6 +2734,7 @@ _LANDSCAPE_SPLIT_PARAMS: tuple[str, ...] = (
     "rating_badge_max",
     "rating_badge_scale",
     "rating_badge_style",
+    "rating_badge_spacing",
     "meta_order",
     "sash_priority",
 )
@@ -3187,6 +3194,7 @@ _LANDSCAPE_BADGE_TUNING: dict[str, tuple[float, float]] = {
 _SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": 1000, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
                               "trending_list": "",
                               "rating_badge_style": "color",
+                              "rating_badge_spacing": rating_badges.SPACING_DEFAULT,
                               "cinema_greyscale_without_sash": False, "trending_style": "sash",
                               "trending_scale": 1.0, "trending_label": False, "trending_corner": False,
                               "trending_ribbon_style": "charcoal",
@@ -3633,6 +3641,8 @@ def build_request_config(params: dict) -> RequestConfig:
     _rbst = (params.get("rating_badge_style") or "").strip().lower()
     if _rbst in rating_badges.STYLES:
         cfg.rating_badge_style = _rbst
+    if params.get("rating_badge_spacing") is not None:
+        cfg.rating_badge_spacing = rating_badges.normalize_spacing(params.get("rating_badge_spacing"))
 
     cfg.bar_height_ratio        = _f("bar_height_ratio",        cfg.bar_height_ratio,        0.04, 0.20)
     cfg.bar_font_size_ratio     = _f("bar_font_size_ratio",     cfg.bar_font_size_ratio,     0.15, 0.70)
@@ -5971,16 +5981,15 @@ def _build_poster(
     if cfg.rating_badge_max:
         _rb_items = _rb_items[:cfg.rating_badge_max]
 
-    def _rb_run(font_size: float, out_of_10: bool, measure, budget: float, lead: float = 0.0) -> list[tuple]:
+    def _rb_run(font_size: float, out_of_10: bool, measure, budget: float, lead: float = 0.0,
+                spacing=None) -> list[tuple]:
         """The badges as a run, dropping providers off the end until it fits
         in *budget* beside *lead* px of other text."""
-        n = len(_rb_items)
-        while True:
-            run = rating_badges.rating_run(_rb_items[:n], font_size, cfg.rating_badge_scale, out_of_10,
-                                           cfg.rating_badge_style)
-            if n <= 1 or lead + rating_badges.run_width(run, measure) <= budget:
-                return run
-            n -= 1
+        return rating_badges.fit_run(
+            _rb_items, font_size, cfg.rating_badge_scale, out_of_10,
+            cfg.rating_badge_style,
+            cfg.rating_badge_spacing if spacing is None else spacing,
+            budget, measure, lead=lead)
 
     # Greyscale Rating: whatever the rating draws below is greyed after.
     _before_rating = (image.copy() if cfg.rating_display_mode != 0 and cfg.greyscale_rating
@@ -6253,8 +6262,14 @@ def _build_poster(
             if isinstance(_score_seg, list) and _has_score:
                 _lead = sum(_tl(seg) + (2 * pip_gap + pip_w if sep else 0)
                             for seg, sep in parts + left_parts if seg is not _score_seg)
+                # Auto spacing fills the line only when the badges stand alone;
+                # alongside metadata they keep the normal gap.
+                _rb_spacing = cfg.rating_badge_spacing
+                if rating_badges.spacing_is_auto(_rb_spacing) and _lead > 0:
+                    _rb_spacing = rating_badges.SPACING_DEFAULT
                 _score_seg[:] = _rb_run(font_size, cfg.minimalist_score_out_of_10, _tl,
-                                        width - 2 * (width - right_edge) - pip_gap, _lead)
+                                        width - 2 * (width - right_edge) - pip_gap, _lead,
+                                        spacing=_rb_spacing)
             pip_h   = px(font_size * 1.4)
             pip_cy  = pxr(y + font_size * 0.60)
 
@@ -6399,7 +6414,8 @@ def _build_poster(
                 _bar_run = rating_badges.bar_center_run(
                     _rb_items, visual(_lead_sep.join(_lead_parts)) if _lead_parts else "",
                     bool(_bar_keys) and _bar_keys[0] == "rating",
-                    cfg.rating_badge_scale, cfg.bar_score_out_of_10, cfg.rating_badge_style)
+                    cfg.rating_badge_scale, cfg.bar_score_out_of_10, cfg.rating_badge_style,
+                    cfg.rating_badge_spacing)
             image = draw_frosted_bar(
                 image,
                 left_text   = "",
