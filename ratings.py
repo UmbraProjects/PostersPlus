@@ -999,6 +999,7 @@ def draw_frosted_bar(
     text_color: tuple[int, int, int] | None = None,
     center_run=None,
     in_place: bool = False,
+    badge_color: str = "",
 ) -> Image.Image:
     """Full-width frosted glass or dark-body strip near the bottom of the poster.
 
@@ -1172,7 +1173,8 @@ def draw_frosted_bar(
         gap = (width - sum(widths)) / (len(runs) + 1)
         x = gap
         for r, w in zip(runs, widths):
-            rating_badges.draw_run(txt_layer, td, r, px(x), text_y, font, ink, _measure)
+            rating_badges.draw_run(txt_layer, td, r, px(x), text_y, font, ink, _measure,
+                                   badge_color)
             x += w + gap
     elif center_text:
         center_text = visual(center_text)

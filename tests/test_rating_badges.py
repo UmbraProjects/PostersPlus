@@ -11,6 +11,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
+import landscape
 import main
 import rating_badges as rb
 
@@ -112,6 +113,18 @@ class ParseTests(unittest.TestCase):
         self.assertNotIn("rating_badge", sig)
         self.assertIn("rating_badges", main._render_config_signature(
             main.build_request_config({"rating_badges": "imdb"})))
+
+    def test_badge_colour(self):
+        config = main.build_request_config
+        self.assertEqual(config({}).rating_badge_color, "")
+        self.assertEqual(config({"rating_badge_color": "#d9d9d9"}).rating_badge_color, "D9D9D9")
+        self.assertEqual(config({"rbc": "not-a-colour"}).rating_badge_color, "")
+        # Landscape falls back to the portrait's, and can set its own or none.
+        both = {"rating_badge_color": "D9D9D9", "shape": "landscape"}
+        self.assertEqual(config(both).rating_badge_color, "D9D9D9")
+        self.assertEqual(config({**both, "landscape_rating_badge_color": "FF0000"}).rating_badge_color, "FF0000")
+        self.assertEqual(config({**both, "landscape_rating_badge_color": ""}).rating_badge_color, "")
+        self.assertIn("rating_badge_color", main._render_config_signature(config({"rating_badge_color": "D9D9D9"})))
 
 
 class ScoreTests(unittest.TestCase):
@@ -271,6 +284,43 @@ class RenderTests(_AssetDir):
                 badged = self.render(rating_display_mode=mode, rating_badges="imdb,tomatoes", **extra)
                 self.assertEqual(self.red(plain), 0)
                 self.assertGreater(self.red(badged), 0)
+
+    def test_mono_badges_can_have_a_colour_of_their_own(self):
+        def pixels(im, rgb):
+            return int((np.abs(im[..., :3].astype(int) - rgb).sum(axis=2) < 40).sum())
+
+        green, blue = (0, 230, 0), (0, 0, 255)
+        for mode, extra in ((2, {}), (3, {"minimalist_append_mode": 2}), (4, {})):
+            with self.subTest(mode=mode, **extra):
+                kw = dict(rating_display_mode=mode, rating_badges="imdb,tomatoes", rating_badge_style="mono",
+                          rating_text_color=green, bar_font_size_ratio=0.6,
+                          numeric_score_font_size_ratio=0.08, minimalist_mode_font_size_ratio=0.06, **extra)
+                same = self.render(**kw)
+                own = self.render(rating_badge_color="0000FF", **kw)
+                self.assertEqual(pixels(same, blue), 0)
+                self.assertGreater(pixels(own, blue), 50)
+                self.assertGreater(pixels(own, green), 0)       # the scores
+                self.assertLess(pixels(own, green), pixels(same, green))
+
+    def test_the_landscape_line_takes_the_badge_colour(self):
+        def render(**kw):
+            cfg = main.RequestConfig(shape="landscape", sash_mode="hidden", rating_badge_style="mono",
+                                     landscape_rating_badges=True, rating_badges="imdb,tomatoes", **kw)
+            art = Image.new("RGBA", (1000, 563), (20, 20, 20, 255))
+            return np.asarray(landscape.build_landscape(art, 87, "Drama", cfg, release_year="2019",
+                                                             ratings=_DUNE))
+
+        def blue(im):
+            return int(((im[..., 2] > 180) & (im[..., 0] < 60) & (im[..., 1] < 60)).sum())
+
+        for mode in (2, 4):
+            with self.subTest(mode=mode):
+                self.assertEqual(blue(render(rating_display_mode=mode)), 0)
+                self.assertGreater(blue(render(rating_display_mode=mode, rating_badge_color="0000FF")), 50)
+
+    def test_colour_badges_ignore_the_badge_colour(self):
+        kw = {"rating_display_mode": 2, "rating_badges": "imdb,tomatoes"}
+        np.testing.assert_array_equal(self.render(**kw), self.render(rating_badge_color="0000FF", **kw))
 
     def test_the_bar_keeps_its_label_and_badges_take_the_rest(self):
         badges = "imdb,tomatoes,popcorn,letterboxd,trakt,tmdb"

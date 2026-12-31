@@ -2245,6 +2245,8 @@ class RequestConfig:
     # "color": each site's own colours.  "mono": every badge in the text
     # colour beside it, so a tinted vignette or light bar can't clash.
     rating_badge_style:      str   = "color"
+    # "RRGGBB" for the mono badges alone; "" draws them in the text colour.
+    rating_badge_color:      str   = ""
 
     logo_max_w_ratio:   float = field(default_factory=lambda: _cfg.LOGO_MAX_W_RATIO)
     logo_max_h_ratio:   float = field(default_factory=lambda: _cfg.LOGO_MAX_H_RATIO)
@@ -2728,6 +2730,7 @@ _LANDSCAPE_SPLIT_PARAMS: tuple[str, ...] = (
     "rating_badge_max",
     "rating_badge_scale",
     "rating_badge_style",
+    "rating_badge_color",
     "meta_order",
     "sash_priority",
 )
@@ -3187,6 +3190,7 @@ _LANDSCAPE_BADGE_TUNING: dict[str, tuple[float, float]] = {
 _SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": 1000, "accent_bar_style": "floating", "airing_dates": True, "anime_foreign_sash": True, "rating_badges": "", "rating_badge_scale": "native",
                               "trending_list": "",
                               "rating_badge_style": "color",
+                              "rating_badge_color": "",
                               "cinema_greyscale_without_sash": False, "trending_style": "sash",
                               "trending_scale": 1.0, "trending_label": False, "trending_corner": False,
                               "trending_ribbon_style": "charcoal",
@@ -3633,6 +3637,9 @@ def build_request_config(params: dict) -> RequestConfig:
     _rbst = (params.get("rating_badge_style") or "").strip().lower()
     if _rbst in rating_badges.STYLES:
         cfg.rating_badge_style = _rbst
+    _rbc = _parse_hex_color(params.get("rating_badge_color"))
+    if _rbc:
+        cfg.rating_badge_color = "%02X%02X%02X" % _rbc
 
     cfg.bar_height_ratio        = _f("bar_height_ratio",        cfg.bar_height_ratio,        0.04, 0.20)
     cfg.bar_font_size_ratio     = _f("bar_font_size_ratio",     cfg.bar_font_size_ratio,     0.15, 0.70)
@@ -6116,7 +6123,8 @@ def _build_poster(
                 _, ty = _text_center(draw, "0", font_meta, width / 2, rating_cy)  # type: ignore
                 rating_badges.draw_run(image, draw, _run,
                                        (width - rating_badges.run_width(_run, _measure)) / 2,
-                                       ty - px(font_size * 0.10), font_meta, _fill, _measure)
+                                       ty - px(font_size * 0.10), font_meta, _fill, _measure,
+                                       cfg.rating_badge_color)
             elif label:
                 tx, ty = _text_center(draw, label, font_meta, width / 2, rating_cy)  # type: ignore
                 draw.text(
@@ -6334,7 +6342,8 @@ def _build_poster(
                 kind, ox = op[0], op[1]
                 if kind == "text":
                     if isinstance(op[2], list):
-                        rating_badges.draw_run(image, draw, op[2], ox, y, font_meta, _ink, _tl)
+                        rating_badges.draw_run(image, draw, op[2], ox, y, font_meta, _ink, _tl,
+                                               cfg.rating_badge_color)
                     else:
                         draw.text((ox, y), op[2], font=font_meta, fill=_ink)
                     continue
@@ -6420,6 +6429,7 @@ def _build_poster(
                 text_color       = cfg.rating_text_color,
                 center_run       = _bar_run,
                 in_place         = True,
+                badge_color      = cfg.rating_badge_color,
             )
 
     if _before_rating is not None:

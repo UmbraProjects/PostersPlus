@@ -291,6 +291,9 @@ ALIASES: dict[str, str] = {
     "bottom_gradient_curve": "bgc",
     "logo_punch": "lpu",
     "logo_fit": "lfit",
+    # 2027-01-01: the mono rating badges' own colour.
+    "rating_badge_color": "rbc",
+    "landscape_rating_badge_color": "_rbc",
 }
 
 LONG: dict[str, str] = {short: long for long, short in ALIASES.items()}

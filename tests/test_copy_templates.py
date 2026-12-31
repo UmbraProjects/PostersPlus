@@ -341,6 +341,28 @@ class ShareSettingsTests(unittest.TestCase):
                     "rbKindSet", "ratingBadgeSources", "_rbPrefix", "rbSitesId", "rbKindsId",
                     "ratingBadgeKinds", "ratingBadgesParam", "ratingBadgeKindsFrom"))
 
+    def test_mono_badge_colour_is_wired_into_the_configurator(self):
+        self.assertEqual(self.html.count('id="cfg-rating-badge-color"'), 1)
+        self.run_share_js(r"""
+            assert.equal(_SHARED_PARAM['cfg-rating-badge-color'], 'rating_badge_color');
+            assert.ok(_SHARED_INHERIT.has('cfg-rating-badge-color'));
+            // Under Badge Style, and only offered for Mono badges.
+            const picker = { value: '' }, field = { style: {} };
+            const state = { 'cfg-rating-badges': 'imdb', 'cfg-rating-badge-style': 'color',
+                            'cfg-rating-badge-color': 'D9D9D9' };
+            const vEl = id => state[id], rbSitesId = () => 'cfg-rating-badges';
+            const document = { getElementById: id => id.endsWith('-picker') ? picker : field };
+            updateRatingBadgeColorField();
+            assert.equal(field.style.display, 'none');
+            assert.equal(picker.value, '#D9D9D9');
+            state['cfg-rating-badge-style'] = 'mono';
+            updateRatingBadgeColorField();
+            assert.equal(field.style.display, '');
+            state['cfg-rating-badge-color'] = '';
+            updateRatingBadgeColorField();
+            assert.equal(picker.value, '#ffffff');
+        """, extra=("_SHARED_PARAM", "_SHARED_INHERIT", "updateRatingBadgeColorField"))
+
     def test_only_explicit_public_origins_are_preserved(self):
         public = ["https://postersplus.cc", "https://postersplus.slokker.cc",
                   "https://postersplus.stremio.ru", "https://postersplus.elfhosted.com",

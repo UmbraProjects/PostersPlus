@@ -1049,6 +1049,7 @@ def _draw_bar(image: Image.Image, cfg, genre_label: str, release_year: str | Non
         tint_rgb=tint,
         center_run=center_run,
         in_place=True,
+        badge_color=cfg.rating_badge_color,
     )
     return image, frosted_bar_box(image.size, ratio)
 
@@ -1068,6 +1069,7 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
                      rating_items: list[tuple[str, float]] | None = None,
                      badge_scale: str = "native",
                      badge_style: str = "color",
+                     badge_color: str = "",
                      snug: bool = False) -> tuple[int, int, int, int] | None:
     """`Genre • Year • 87`, right-aligned on the shared baseline.
 
@@ -1269,7 +1271,8 @@ def _draw_info_strip(image: Image.Image, genre_label: str,
             layer.alpha_composite(pill, (round(x + pip_gap), round(cy - pip_h / 2)))
         elif isinstance(text, list):
             # draw_run takes the text's top, as ImageDraw.text does by default.
-            rating_badges.draw_run(layer, ldraw, text, x, baseline - ascent, font, fill, measure)
+            rating_badges.draw_run(layer, ldraw, text, x, baseline - ascent, font, fill, measure,
+                                   badge_color)
         else:
             ldraw.text((x, baseline), text, font=font, fill=fill, anchor="ls")
     ink = layer.getchannel("A")
@@ -1598,7 +1601,8 @@ def _build_landscape(
             field_sep=getattr(cfg, "landscape_separator", "bullet"),
             align=info_col, order=getattr(cfg, "meta_order", ""), snug=info_center,
             rating_items=rating_items, badge_scale=getattr(cfg, "rating_badge_scale", "native"),
-            badge_style=getattr(cfg, "rating_badge_style", "color"), **where)
+            badge_style=getattr(cfg, "rating_badge_style", "color"),
+            badge_color=getattr(cfg, "rating_badge_color", ""), **where)
         if before is not None:
             from main import greyscale_drawn
             greyscale_drawn(image, before, full=greyed)
