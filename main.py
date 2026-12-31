@@ -9608,14 +9608,14 @@ _admin_html_cache: str | None = None
 
 
 def _load_admin_html() -> str:
-    """admin.html, read once per process — it carries no server-side
-    substitutions, so there is nothing to refresh."""
+    """admin.html, read once per process — its one substitution is
+    ADMIN_UI_SCALE, fixed until a restart like every setting."""
     global _admin_html_cache
     if _admin_html_cache is None:
         html_path = os.path.join(os.path.dirname(__file__), "admin.html")
         try:
             with open(html_path, "r", encoding="utf-8") as f:
-                _admin_html_cache = f.read()
+                _admin_html_cache = f.read().replace("{{ADMIN_UI_SCALE}}", str(_cfg.ADMIN_UI_SCALE))
         except FileNotFoundError:
             return "<h1>Admin dashboard not found</h1><p>Place admin.html alongside main.py</p>"
     return _admin_html_cache

@@ -231,7 +231,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    max-height: 50vh;
+    max-height: calc(50vh / var(--ui-zoom));
     overflow-y: auto;
   }
   .whatsnew-section-title {
@@ -695,14 +695,14 @@
     position: fixed;
     z-index: 4000;
     top: 0; left: 0;
-    max-width: 260px;
-    padding: 9px 11px;
+    max-width: calc(260px * var(--ui-zoom));
+    padding: calc(9px * var(--ui-zoom)) calc(11px * var(--ui-zoom));
     background: var(--black3);
     border: 1px solid var(--gold-dim);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
     font-family: var(--mono);
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-zoom));
     line-height: 1.65;
     letter-spacing: calc(0.02em * var(--track));
     box-shadow: 0 10px 30px rgba(0,0,0,0.55);
@@ -1821,7 +1821,7 @@
     padding: 22px;
     width: 100%;
     max-width: 460px;
-    max-height: 82vh;
+    max-height: calc(82vh / var(--ui-zoom));
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -2160,7 +2160,7 @@
     .right-col { height: auto; overflow: visible; position: static; }
     .preview-panel { width: 100%; }
     .preview-frame { height: auto; min-height: 240px; padding: 12px; }
-    .preview-poster { width: 100%; height: auto; max-height: 70vh; object-fit: contain; }
+    .preview-poster { width: 100%; height: auto; max-height: calc(70vh / var(--ui-zoom)); object-fit: contain; }
     .header { flex-direction: row; align-items: center; }
     .logo-sep, .logo-sub { display: none; }
     .header-github,
@@ -2192,7 +2192,7 @@
     .tab-bar::after { display: none; }
     .tab-bar::-webkit-scrollbar { display: none; }
     .tab-btn { flex: 0 0 auto; }
-    #tooltip { max-width: min(280px, calc(100vw - 24px)); font-size: 11px; }
+    #tooltip { max-width: min(calc(280px * var(--ui-zoom)), calc(100vw - 24px)); font-size: calc(11px * var(--ui-zoom)); }
     /* Touch has no hover, so a tooltip label has to be tapped — and a 14px-tall
        line is far below a usable target.  Padding grows the hit area; the
        negative margins cancel it again so nothing moves.  (Adjacent margins
@@ -2265,9 +2265,9 @@
     .preview-placeholder-title { font-size: 7px; letter-spacing: calc(0.16em * var(--track)); }
     .preview-placeholder-dim { font-size: 8px; }
     .preview-panel.expanded {
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
+      width: calc(100vw / var(--ui-zoom));
+      height: calc(100vh / var(--ui-zoom));
+      height: calc(100dvh / var(--ui-zoom));
       top: 0; left: 0; right: 0; bottom: 0;
       border-radius: 0;
       border: none;
@@ -2320,7 +2320,7 @@
       letter-spacing: calc(0.14em * var(--track));
     }
     /* Import modal — top-biased so keyboard doesn't obscure it */
-    .import-modal { align-items: flex-start; padding: 14vh 24px 24px; }
+    .import-modal { align-items: flex-start; padding: calc(14vh / var(--ui-zoom)) 24px 24px; }
     /* Trending lists is tall: the whole screen, its middle scrolling. */
     #trending-lists-modal { align-items: stretch; padding: 12px; }
     #trending-lists-modal .tl-box { padding: 16px; gap: 14px; }
@@ -2418,9 +2418,44 @@
     color: #8a2a26;
   }
   html.light-mode .sash-disable-btn:hover      { color: #b04a44; border-color: #b04a44; }
+  /* Size (Theme menu).  Popups placed from script are not zoomed, only their
+     contents, so that code still works in screen pixels.  Touch drag copies are
+     scaled, which leaves their left/top alone. */
+  .shell, .preset-modal, .import-modal, .menu > *, .pp-dd-menu > * { zoom: var(--ui-zoom); }
+  body > .sash-item, body > .lp-item, body > .rb-item { scale: var(--ui-zoom); transform-origin: 0 0; }
+  .pp-dd-list { max-height: calc(270px / var(--ui-zoom)); }
+  @media (min-width: 961px) {
+    .main-layout { height: max(680px, calc(100vh / var(--ui-zoom) - 144px)); max-height: max(680px, calc(100vh / var(--ui-zoom) - 144px)); }
+  }
+  /* Theme and size menu, under the Theme button. */
+  .header-right { position: relative; }
+  .ap-pop {
+    position: absolute; top: calc(100% + 10px); right: 0; z-index: 1100;
+    display: grid; gap: 8px; padding: 14px; width: 312px; max-width: calc(100vw / var(--ui-zoom) - 24px);
+    background: var(--black2); border: 1px solid var(--border-active); border-radius: var(--radius-sm);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55); font-size: 11px; color: var(--silver);
+  }
+  .ap-pop[hidden] { display: none; }
+  html.light-mode .ap-pop { box-shadow: 0 12px 30px rgba(0,0,0,0.16); }
 </style>
 <script>/* apply saved theme before first paint to avoid flash */
 try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElement.classList.add('light-mode')}catch(e){}</script>
+<script>
+// Size: this browser's pick from the Theme menu (shared with the dashboard),
+// else 100%.  Less in a window too small for it: the two-column layout is for
+// windows over 960px, the one-column one for 360px and up.
+const SCALE_STORE = 'postersplus_ui_scale';
+let uiScale = 100;
+try { uiScale = parseInt(localStorage.getItem(SCALE_STORE), 10) || 100; } catch (e) {}
+function fitZoom() {
+  const fits = innerWidth / (innerWidth > 960 ? 960 : 360);
+  const zoom = Math.max(1, Math.min(uiScale / 100, fits));
+  document.documentElement.style.setProperty('--ui-zoom', zoom);
+  return zoom;
+}
+addEventListener('resize', fitZoom);
+fitZoom();
+</script>
 </head>
 <body>
 
@@ -2433,12 +2468,22 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
       </div>
     </div>
     <div class="header-right">
-      <button type="button" class="header-theme" id="theme-toggle" onclick="toggleTheme()" title="Light mode" aria-label="Switch to light mode">
+      <button type="button" class="header-theme" id="theme-toggle" onclick="toggleThemeMenu()" title="Theme and size" aria-label="Theme and size" aria-haspopup="dialog" aria-expanded="false">
         <svg width="15" height="15" viewBox="5 2 14 16" fill="currentColor" aria-hidden="true">
           <path d="M12 2C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26C17.81 13.47 19 11.38 19 9c0-3.86-3.14-7-7-7zm2 13h-4v-1h4v1zm0-3h-4v-1.1l-.9-.64A4.99 4.99 0 0 1 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.68-.84 3.21-2.1 4.26L13 13.9V12zm-4 5h4v1h-4v-1z"/>
         </svg>
         <span class="theme-label">Theme</span>
       </button>
+      <div class="ap-pop" id="ap-pop" role="dialog" aria-label="Theme and size" hidden>
+        <span>Theme</span>
+        <div class="segmented">
+          <button type="button" class="segmented-opt" data-v="dark" onclick="setTheme(false)">Dark</button>
+          <button type="button" class="segmented-opt" data-v="light" onclick="setTheme(true)">Light</button>
+        </div>
+        <span>Size</span>
+        <div class="segmented" id="ap-scale"></div>
+        <div id="ap-note" hidden></div>
+      </div>
       <!-- Shown only when the operator turns on SHOW_ADMIN_LINK and the
            dashboard is enabled (serverCaps.admin_link). -->
       <a class="header-admin" id="header-admin" href="/admin" hidden>
@@ -4850,25 +4895,38 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
 </div>
 
 <script>
-// ── THEME TOGGLE ─────────────────────────────────────────────────────────────
-function applyTheme(mode) {
-  const isLight = mode === 'light';
-  document.documentElement.classList.toggle('light-mode', isLight);
-  const btn = document.getElementById('theme-toggle');
-  if (btn) {
-    btn.title        = isLight ? 'Dark mode'              : 'Light mode';
-    btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+// ── THEME AND SIZE MENU ──────────────────────────────────────────
+// Both are shared with the dashboard, through the same localStorage keys.
+function setTheme(light) {
+  document.documentElement.classList.toggle('light-mode', light);
+  try { localStorage.setItem('postersplus_theme', light ? 'light' : 'dark'); } catch (_) {}
+  syncThemeMenu();
+}
+function setScale(v) {
+  uiScale = v;
+  try { localStorage.setItem(SCALE_STORE, v); } catch (_) {}
+  syncThemeMenu();
+  placePreview();
+}
+function syncThemeMenu() {
+  const theme = document.documentElement.classList.contains('light-mode') ? 'light' : 'dark', zoom = fitZoom();
+  for (const b of document.querySelectorAll('#ap-pop button')) {
+    b.classList.toggle('active', b.dataset.v === theme || Number(b.dataset.v) === uiScale);
   }
+  const note = document.getElementById('ap-note');
+  note.textContent = `This window only fits ${Math.round(zoom * 100)}%.`;
+  note.hidden = zoom * 100 >= uiScale - 2;
 }
-function toggleTheme() {
-  const next = document.documentElement.classList.contains('light-mode') ? 'dark' : 'light';
-  applyTheme(next);
-  try { localStorage.setItem('postersplus_theme', next); } catch (_) {}
+function toggleThemeMenu(open) {
+  const pop = document.getElementById('ap-pop'), show = open ?? pop.hidden;
+  pop.hidden = !show;
+  document.getElementById('theme-toggle').setAttribute('aria-expanded', show);
+  if (show) syncThemeMenu();
 }
-// Sync button label with whatever the early-init head script already applied.
-(function syncThemeBtn() {
-  if (document.documentElement.classList.contains('light-mode')) applyTheme('light');
-})();
+document.getElementById('ap-scale').innerHTML = [100, 110, 125, 150, 175, 200]
+  .map(v => `<button type="button" class="segmented-opt" data-v="${v}" onclick="setScale(${v})">${v}%</button>`).join('');
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ap-pop, #theme-toggle')) toggleThemeMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleThemeMenu(false); });
 
 // ─────────────────────────────────────────────────────────────────────────────
 const qs = new URLSearchParams(window.location.search);
@@ -5141,7 +5199,7 @@ function placePreview() {
   // down in the corner (12px off the edge, like the CSS).
   const panel = document.querySelector('.left-col');
   const covers = panel && panel.getBoundingClientRect().bottom >
-                 window.innerHeight - 12 - previewPanel.offsetHeight;
+                 window.innerHeight - 12 - previewPanel.getBoundingClientRect().height;
   previewPanel.classList.toggle('preview-at-top', atBottom && !!covers);
 }
 window.addEventListener('scroll', placePreview, { passive: true });
