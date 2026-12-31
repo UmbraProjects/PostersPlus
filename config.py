@@ -90,6 +90,7 @@ CONFIGURATOR_FRAME_ANCESTORS = _env('CONFIGURATOR_FRAME_ANCESTORS', "", group='A
 # only invites people to try keys against the dashboard.  _flag isn't defined
 # yet at this point, hence the inline parse.
 SHOW_ADMIN_LINK       = _env('SHOW_ADMIN_LINK', "false", group='Access & serving', kind='bool', label='Admin link in configurator', help="Show an Admin link in the configurator header. Still requires ADMIN_KEY to sign in and stays hidden when the dashboard is disabled.").strip().lower() in ("1", "true", "yes")
+ADMIN_UI_SCALE        = int(_env('ADMIN_UI_SCALE', "100", group='Access & serving', kind='int', label='Dashboard size (%)', help="Size of the admin dashboard's text and controls, in percent; 100 is the normal size. A size picked under Theme wins, in that browser.", min=100, max=200) or "100")
 # Poster reports (reports.py): a Report button on the configurator's preview
 # that files into the dashboard's Reports view.  Limits are per address, so
 # behind a reverse proxy FORWARDED_ALLOW_IPS has to be set; reports pause

@@ -175,7 +175,7 @@
   /* ── LAYOUT & SIDEBAR ── */
   .layout { display: grid; grid-template-columns: 246px minmax(0, 1fr); gap: 32px; align-items: start; }
   .nav-backdrop { display: none; }
-  .nav-drawer { position: sticky; top: 20px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+  .nav-drawer { position: sticky; top: 20px; max-height: calc(100vh / var(--ui-zoom) - 40px); display: flex; flex-direction: column; }
   .nav-drawer-head { display: none; }
   .nav-search-wrap { position: relative; margin-bottom: 16px; flex-shrink: 0; }
   .nav-search-ico {
@@ -911,7 +911,7 @@
   /* ── SAVE BAR ── */
   .savebar {
     position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 25;
-    width: min(560px, calc(100vw - 24px));
+    width: min(560px, calc(100vw / var(--ui-zoom) - 24px));
     display: none; align-items: center; justify-content: space-between; gap: 12px;
     padding: 12px 16px 12px 20px;
     background: var(--black2);
@@ -1239,8 +1239,8 @@
     .nav-backdrop.open { display: block; }
     .nav-drawer {
       position: fixed; top: 0; left: 0; bottom: 0; z-index: 50;
-      width: min(310px, 86vw);
-      max-height: 100vh;
+      width: min(310px, calc(86vw / var(--ui-zoom)));
+      max-height: calc(100vh / var(--ui-zoom));
       background: var(--black1);
       border-right: 1px solid var(--border);
       padding: 16px 14px 24px;
@@ -1399,7 +1399,39 @@
     .rp-item { grid-template-columns: 1fr; }
     .rp-item-actions { justify-content: flex-start; }
   }
+  /* Size (ADMIN_UI_SCALE and the Theme menu).  The popups placed from script are not zoomed, only their
+     contents, and the crop stage is zoomed back to 1:1, so that code still
+     works in screen pixels. */
+  .shell, .savebar, .toast, .veil, .multi-dd-menu > *, .pp-dd-menu > *, .lg-pop > * { zoom: var(--ui-zoom); }
+  .crop-stage { zoom: calc(1 / var(--ui-zoom)); }
+  .pp-dd-list, .multi-dd-list { max-height: calc(270px / var(--ui-zoom)); }
+  /* Theme and size menu, under the Theme button. */
+  .header-right { position: relative; }
+  .ap-pop {
+    position: absolute; top: calc(100% + 10px); right: 0; z-index: 30;
+    display: grid; gap: 8px; padding: 14px; width: max-content; max-width: calc(100vw / var(--ui-zoom) - 28px);
+    background: var(--black2); border: 1px solid var(--border-active); border-radius: 10px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.52); font-size: 12px; color: var(--text-secondary);
+  }
+  html.light-mode .ap-pop { box-shadow: 0 12px 30px rgba(0,0,0,0.16); }
+  .ap-pop .art-seg button { flex: 1; padding: 6px 7px; }
 </style>
+<script>
+// Size: this browser's pick from the Theme menu (shared with the configurator),
+// else ADMIN_UI_SCALE.  Less in a window too small for it: the two-column layout
+// is designed down to 860px.
+const SCALE_STORE = 'postersplus_ui_scale', DEFAULT_SCALE = {{ADMIN_UI_SCALE}};
+let uiScale = DEFAULT_SCALE;
+try { uiScale = parseInt(localStorage.getItem(SCALE_STORE), 10) || DEFAULT_SCALE; } catch (e) {}
+function fitZoom() {
+  const fits = innerWidth / (innerWidth > 860 ? 860 : 360);
+  const zoom = Math.max(1, Math.min(uiScale / 100, fits));
+  document.documentElement.style.setProperty('--ui-zoom', zoom);
+  return zoom;
+}
+addEventListener('resize', fitZoom);
+fitZoom();
+</script>
 <script>try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElement.classList.add('light-mode')}catch(e){}</script>
 </head>
 <body>
@@ -1418,10 +1450,20 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <span>Search</span>
       </button>
-      <button type="button" class="header-link" id="theme-toggle" onclick="toggleTheme()" title="Toggle theme">
+      <button type="button" class="header-link" id="theme-toggle" onclick="toggleThemeMenu()" title="Theme and size" aria-haspopup="dialog" aria-expanded="false">
         <svg width="15" height="15" viewBox="5 2 14 16" fill="currentColor" aria-hidden="true"><path d="M12 2C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26C17.81 13.47 19 11.38 19 9c0-3.86-3.14-7-7-7zm2 13h-4v-1h4v1zm0-3h-4v-1.1l-.9-.64A4.99 4.99 0 0 1 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.68-.84 3.21-2.1 4.26L13 13.9V12zm-4 5h4v1h-4v-1z"/></svg>
         <span>Theme</span>
       </button>
+      <div class="ap-pop hidden" id="ap-pop" role="dialog" aria-label="Theme and size">
+        <span>Theme</span>
+        <div class="art-seg">
+          <button type="button" data-v="dark" onclick="setTheme(false)">Dark</button>
+          <button type="button" data-v="light" onclick="setTheme(true)">Light</button>
+        </div>
+        <span>Size</span>
+        <div class="art-seg" id="ap-scale"></div>
+        <div class="hidden" id="ap-note"></div>
+      </div>
       <a class="header-link" href="/" title="Open the configurator">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
         <span>Configurator</span>
@@ -1499,12 +1541,37 @@
 
 <script>
 // ─────────────────────────────────────────────────────────────────────────────
-// Theme — same key as the configurator so the two pages agree.
-function toggleTheme() {
-  const light = !document.documentElement.classList.contains('light-mode');
+// Theme menu.  Theme and size use the same keys as the configurator, so the two
+// pages agree.
+function setTheme(light) {
   document.documentElement.classList.toggle('light-mode', light);
   try { localStorage.setItem('postersplus_theme', light ? 'light' : 'dark'); } catch (_) {}
+  syncThemeMenu();
 }
+function setScale(v) {
+  uiScale = v;
+  try { localStorage.setItem(SCALE_STORE, v); } catch (_) {}
+  syncThemeMenu();
+}
+function syncThemeMenu() {
+  const theme = document.documentElement.classList.contains('light-mode') ? 'light' : 'dark', zoom = fitZoom();
+  for (const b of document.querySelectorAll('#ap-pop button')) {
+    b.classList.toggle('on', b.dataset.v === theme || Number(b.dataset.v) === uiScale);
+  }
+  const note = document.getElementById('ap-note');
+  note.textContent = `This window only fits ${Math.round(zoom * 100)}%.`;
+  note.classList.toggle('hidden', zoom * 100 >= uiScale - 2);
+}
+function toggleThemeMenu(open) {
+  const pop = document.getElementById('ap-pop'), show = open ?? pop.classList.contains('hidden');
+  pop.classList.toggle('hidden', !show);
+  document.getElementById('theme-toggle').setAttribute('aria-expanded', show);
+  if (show) syncThemeMenu();
+}
+document.getElementById('ap-scale').innerHTML = [...new Set([100, 110, 125, 150, 175, 200, DEFAULT_SCALE])]
+  .sort((a, b) => a - b).map(v => `<button type="button" data-v="${v}" onclick="setScale(${v})">${v}%</button>`).join('');
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ap-pop, #theme-toggle')) toggleThemeMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleThemeMenu(false); });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Key handling.  sessionStorage by default; localStorage when asked.
