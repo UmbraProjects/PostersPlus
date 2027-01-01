@@ -984,6 +984,7 @@ async def tvdb_poster_url(
     languages: list[str] | None = None,
     random_top: bool = False,
     kind: str = "posters",
+    rng: random.Random | None = None,
 ) -> str | None:
     """A TVDB poster url for the tvdb poster source, or None.
 
@@ -1022,7 +1023,7 @@ async def tvdb_poster_url(
                 break
     if not pool:
         return None
-    return (random.choice(pool[:_RANDOM_POOL]) if random_top else pool[0])["url"]
+    return ((rng or random).choice(pool[:_RANDOM_POOL]) if random_top else pool[0])["url"]
 
 
 async def artwork_candidates(

@@ -3228,14 +3228,17 @@ _SIGNATURE_OMIT_AT_DEFAULT = {"poster_width": 500, "landscape_width": 1000, "acc
                                  for name in _LANDSCAPE_BADGE_TUNING}}
 
 
-def _random_backdrop(tmdb_data: dict, picked: str, neutral: "str | None") -> str:
+def _random_backdrop(
+    tmdb_data: dict, picked: str, neutral: "str | None",
+    *, rng: "random.Random | None" = None,
+) -> str:
     """One of TMDB's top five backdrops of the kind *picked* is (language-
     neutral when it is the neutral pick, text-bearing otherwise), for
     landscape_poster_pick=random.  Rows cached before the pools keep *picked*
     until their weekly refresh."""
     pool = (tmdb_data.get("poster_pools") or {}).get(
         "backdrops" if picked == neutral else "text_backdrops") or []
-    return random.choice(pool) if len(pool) > 1 else picked
+    return (rng or random).choice(pool) if len(pool) > 1 else picked
 
 
 def _scale_render_cfg(cfg: "RequestConfig") -> "RequestConfig":
@@ -8699,6 +8702,69 @@ def _addon_poster_url(
     return f"{base}/poster?{urlencode(ids + param_aliases.shorten(cfg), safe=':,')}"
 
 
+_BACKDROP_OPT_OUT_VALUES = frozenset({"off", "false", "0", "none"})
+
+
+def _addon_uses_backdrop(cfg: list[tuple[str, str]]) -> bool:
+    """Whether a trending catalog carrying *cfg* should point each item's
+    ``background`` at /backdrop so the catalog matches /backdrop and
+    /poster?shape=backdrop (preventing an initial-backdrop swap in clients)."""
+    if _cfg.BACKDROP_MODE == "off":
+        return False
+    bd_delivery = (dict(cfg).get("backdrop_delivery") or "").strip().lower()
+    return bd_delivery not in _BACKDROP_OPT_OUT_VALUES
+
+
+def _addon_backdrop_url(
+    base: str, cfg: list[tuple[str, str]], key: str | None,
+    ctype: str, entry_id: str, imdb_id: str | None,
+) -> str:
+    """Build the /backdrop URL matching *cfg* for a trending catalog item."""
+    if entry_id.startswith("anilist:"):
+        ids = [("stremio_id", entry_id)]
+    else:
+        ids = [("tmdb_id", entry_id)] + ([("imdb_id", imdb_id)] if imdb_id else [])
+    ids.append(("type", ctype))
+    if key:
+        ids.append(("access_key", key))
+
+    cfg_map = dict(cfg)
+    params: list[tuple[str, str]] = []
+    tmdb_key = (cfg_map.get("tmdb_key") or "").strip()
+    if tmdb_key:
+        params.append(("tmdb_key", tmdb_key))
+    delivery = (cfg_map.get("backdrop_delivery") or "").strip().lower()
+    if delivery:
+        params.append(("delivery", delivery))
+    resolution = (cfg_map.get("backdrop_resolution") or "").strip().lower()
+    if resolution and resolution != "original":
+        params.append(("resolution", resolution))
+    art = (cfg_map.get("art") or cfg_map.get("landscape_art") or "").strip().lower()
+    if art and art != "textless":
+        params.append(("art", art))
+    lang = (cfg_map.get("lang") or cfg_map.get("logo_language") or "").strip()
+    if lang:
+        params.append(("lang", lang))
+    for src_key in (
+        "source",
+        "landscape_art_source",
+        "landscape_art_source_movie",
+        "landscape_art_source_tv",
+        "landscape_art_source_anime",
+    ):
+        src_val = (cfg_map.get(src_key) or "").strip().lower()
+        if src_val and src_val != "tmdb":
+            params.append((src_key, src_val))
+    pick = (cfg_map.get("pick") or cfg_map.get("landscape_poster_pick") or "").strip().lower()
+    if pick == "random":
+        params.append(("pick", "random"))
+    apa = (cfg_map.get("anime_provider_art") or cfg_map.get("landscape_anime_provider_art") or "").strip().lower()
+    if apa == "kitsu":
+        params.append(("anime_provider_art", "kitsu"))
+
+    return f"{base}/backdrop?{urlencode(ids + params, safe=':,')}"
+
+
 _LIST_VERSION_PARAM = "rv"
 # How long a client may hold a trending catalog's response.
 _CATALOG_MAX_AGE = 600
@@ -8785,7 +8851,12 @@ async def _trending_catalog_meta(
     # custom source too) is a TMDB id of the list's kind.
     by_anilist = entry_id.startswith("anilist:")
     kind = trending_kind(endpoint)
-    if by_anilist and _cfg.SERVER_TMDB_KEY:
+    use_backdrop_url = (
+        poster_cfg is not None
+        and _addon_uses_backdrop(poster_cfg[1])
+        and not (by_anilist and not _cfg.ANIME_SOURCES_ENABLED)
+    )
+    if by_anilist and _cfg.SERVER_TMDB_KEY and not use_backdrop_url:
         lookup = _spawn_background(_anime_trending_backdrop(client, entry_id, kind, sem))
         try:
             tmdb_backdrop = await asyncio.wait_for(asyncio.shield(lookup), _ANIME_BACKDROP_WAIT)
@@ -8793,7 +8864,7 @@ async def _trending_catalog_meta(
             tmdb_backdrop = None
         if tmdb_backdrop:
             detail = {**detail, "backdrop": tmdb_backdrop}
-    want_backdrop = not detail.get("backdrop")
+    want_backdrop = not use_backdrop_url and not detail.get("backdrop")
     if (not by_anilist and _cfg.SERVER_TMDB_KEY
             and (want_backdrop or (not (detail.get("name") and detail.get("poster"))
                                    and (poster_cfg is None or not detail.get("name"))))):
@@ -8844,8 +8915,12 @@ async def _trending_catalog_meta(
             poster = _TMDB_POSTER_BASE + poster
     shape = "poster"
     backdrop = detail.get("backdrop")
-    background = (_TMDB_BACKGROUND_BASE + backdrop if backdrop and backdrop.startswith("/")
-                  else backdrop)
+    if use_backdrop_url:
+        base, settings, key = poster_cfg
+        background = _addon_backdrop_url(base, settings, key, ctype, entry_id, imdb_id)
+    else:
+        background = (_TMDB_BACKGROUND_BASE + backdrop if backdrop and backdrop.startswith("/")
+                      else backdrop)
     if landscape:
         art = landscape_url or (_TMDB_BACKDROP_BASE + backdrop
                                 if backdrop and backdrop.startswith("/") else backdrop)
@@ -11185,7 +11260,7 @@ async def get_poster(
     # the addon's own backdrop art.
     if (shape or "").strip().lower() == "backdrop":
         _bd_delivery = (request.query_params.get("backdrop_delivery") or "").strip().lower()
-        if _cfg.BACKDROP_MODE != "off" and _bd_delivery not in ("off", "false", "0", "none"):
+        if _cfg.BACKDROP_MODE != "off" and _bd_delivery not in _BACKDROP_OPT_OUT_VALUES:
             return await get_backdrop(
                 request,
                 delivery_override=_bd_delivery,
@@ -14620,10 +14695,16 @@ async def get_backdrop(
             _src_raw = "fanart" if _is_anime_title else "tmdb"
         _bd_source = _src_raw if _offered.get(_src_raw) else "tmdb"
 
+        _bd_rng = (
+            random.Random(
+                f"backdrop:{'tv' if type in ('tv', 'series') else type}:{tmdb_id}:{art_mode}:{int(time.time() // (7 * 86400))}"
+            )
+            if random_pick else None
+        )
         _ls_text_bd = tmdb_data.get("text_backdrop_path")
         _bd_path = (_ls_text_bd or backdrop_path) if art_mode == "original" else (backdrop_path or _ls_text_bd)
         if random_pick and _bd_path is not None:
-            _bd_path = _random_backdrop(tmdb_data, _bd_path, backdrop_path)
+            _bd_path = _random_backdrop(tmdb_data, _bd_path, backdrop_path, rng=_bd_rng)
 
         if _bd_source == "tvdb" and not use_cinemeta:
             _tv_bg = await tvdb.tvdb_poster_url(
@@ -14631,6 +14712,7 @@ async def get_backdrop(
                 imdb_id=effective_imdb_id, kind="backgrounds",
                 languages=_poster_lang_order if art_mode == "original" else None,
                 random_top=random_pick,
+                rng=_bd_rng,
             )
             if _tv_bg:
                 _bd_path = _tv_bg
@@ -14640,6 +14722,7 @@ async def get_backdrop(
                 client, media_type=type, tmdb_id=tmdb_id, imdb_id=effective_imdb_id,
                 languages=_poster_lang_order if art_mode == "original" else None,
                 random_top=random_pick,
+                rng=_bd_rng,
             )
             if _fa_bg:
                 _bd_path = _fa_bg

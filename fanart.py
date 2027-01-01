@@ -51,6 +51,7 @@ async def fanart_poster_url(
     imdb_id: str | None = None,
     random_top: bool = False,
     languages: list[str] | None = None,
+    rng: random.Random | None = None,
 ) -> str | None:
     """Return a fanart.tv poster url, or None.
 
@@ -76,7 +77,7 @@ async def fanart_poster_url(
         urls = next((langs[code] for code in _fanart_codes(languages) if langs.get(code)), [])
     if not urls:
         return None
-    return random.choice(urls[:_RANDOM_POOL]) if random_top else urls[0]
+    return (rng or random).choice(urls[:_RANDOM_POOL]) if random_top else urls[0]
 
 
 async def _fetch_doc(client, is_movie, media_type, tmdb_id, imdb_id) -> dict | None:
@@ -154,6 +155,7 @@ async def fanart_background_url(
     imdb_id: str | None = None,
     languages: list[str] | None = None,
     random_top: bool = False,
+    rng: random.Random | None = None,
 ) -> str | None:
     """Landscape art from fanart.tv (landscape_art_source=fanart), or None.
     *random_top* picks one of the top five instead (landscape_poster_pick).
@@ -185,7 +187,7 @@ async def fanart_background_url(
         urls = next((langs[code] for code in _fanart_codes(languages) if langs.get(code)), [])
     if not urls:
         return None
-    return random.choice(urls[:_RANDOM_POOL]) if random_top else urls[0]
+    return (rng or random).choice(urls[:_RANDOM_POOL]) if random_top else urls[0]
 
 
 async def artwork_candidates(

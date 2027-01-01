@@ -9,6 +9,11 @@
   Nuvio `{shape}` URLs) serves clean 16:9 hero artwork
   without overlays, ratings, OCR, or quality lookups, reusing PostersPlus's
   backdrop sources, anime season art, and operator overrides.
+- Trending catalog items carrying `cfg-` settings emit matching `/backdrop` URLs
+  for `background` when `BACKDROP_MODE` is enabled (unless opted out with
+  `backdrop_delivery=off`), and `/backdrop` `pick=random` is seeded weekly per
+  title so catalog and `/backdrop` / `shape=backdrop` requests serve the same
+  backdrop without swapping.
 - New `BACKDROP_MODE` (`off` | `redirect` | `proxy`, default `off`) and
   `MAX_BACKDROP_RESOLUTION` (`1280` | `1920` | `2560` | `3840` | `original`,
   default `1920`) settings in **Access & serving**. `redirect` sends a 302

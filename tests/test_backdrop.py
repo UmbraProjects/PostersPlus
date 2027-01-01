@@ -304,6 +304,45 @@ class BackdropEndpointTests(unittest.IsolatedAsyncioTestCase):
             with Image.open(io.BytesIO(forwarded.body)) as im:
                 self.assertEqual(im.size, (1280, 720))
 
+    async def test_backdrop_random_pick_is_stable_within_week_across_endpoints_and_type_aliases(self):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+        self.addAsyncCleanup(client.aclose)
+
+        pool = ["/bd1.jpg", "/bd2.jpg", "/bd3.jpg", "/bd4.jpg", "/bd5.jpg"]
+        meta = ([18], True, [], "1994", "Test", "/ps.jpg", "/bd1.jpg", {
+            "imdb_id": "tt0111161",
+            "poster_pools": {"backdrops": pool},
+        })
+
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"), \
+                mock.patch.object(main._cfg, "RANDOM_POSTERS", True), \
+                mock.patch.object(main, "_HTTP_CLIENT", client), \
+                mock.patch.object(main, "_resolve_tmdb_key", return_value="k"), \
+                mock.patch.object(main, "_settle_title_identity", new=mock.AsyncMock(
+                    side_effect=lambda tid, iid, t, k: (tid or "278", t, False, iid or "tt0111161", False))), \
+                mock.patch.object(main, "_coalesced_fetch_poster_metadata", new=mock.AsyncMock(
+                    return_value=meta)), \
+                mock.patch.object(main.art_overrides, "for_title", return_value=None), \
+                mock.patch("main.time.time", return_value=1_700_000_000.0):
+            locs = []
+            for _ in range(10):
+                r_bd = await main.get_backdrop(_make_request("/backdrop", "tmdb_id=278&type=series&pick=random"))
+                r_tv = await main.get_backdrop(_make_request("/backdrop", "tmdb_id=278&type=tv&pick=random"))
+                r_sh = await main.get_poster(
+                    _make_request("/poster", "tmdb_id=278&type=series&shape=backdrop&landscape_poster_pick=random"),
+                    tmdb_id="278", type="series", shape="backdrop",
+                )
+                locs.extend([r_bd.headers["location"], r_tv.headers["location"], r_sh.headers["location"]])
+            self.assertEqual(len(set(locs)), 1)
+
+            # Across multiple future weeks, the pick can rotate through the pool.
+            weekly = set()
+            for w in range(25):
+                with mock.patch("main.time.time", return_value=1_700_000_000.0 + w * 7 * 86400):
+                    r = await main.get_backdrop(_make_request("/backdrop", "tmdb_id=278&type=series&pick=random"))
+                    weekly.add(r.headers["location"])
+            self.assertGreater(len(weekly), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

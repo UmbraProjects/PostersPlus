@@ -439,6 +439,161 @@ class AddonLandscapeTests(_AddonTest):
                          "/trending/sh-mt/manifest.json")
 
 
+class AddonBackdropTests(_AddonTest):
+    """When BACKDROP_MODE is enabled and a trending catalog carries cfg-
+    settings (without backdrop_delivery=off), each item's background points
+    at /backdrop so the catalog and /backdrop / shape=backdrop serve one image."""
+
+    def setUp(self):
+        super().setUp()
+        self._store_with_details("movie", ["11", "22"], {
+            "11": {"name": "A", "imdb_id": "tt0000011", "poster": "/a.jpg", "backdrop": "/list-primary.jpg"},
+            "22": {"name": "B", "imdb_id": "tt0000022", "poster": "/b.jpg"},
+        }, TMDB_SIG)
+        self._store_with_details("anime", ["anilist:5"], {
+            "anilist:5": {"name": "Five", "poster": "https://img.anili.st/5.jpg",
+                          "backdrop": "https://img.anili.st/5-banner.jpg"},
+        }, "anilist")
+
+    def _metas(self, path, **headers):
+        resp = self.client.get(path, headers=headers)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()["metas"]
+
+    def test_redirect_mode_with_cfg_emits_backdrop_url_and_skips_extra_fetches(self):
+        seg = _cfg_segment("badge_display_mode=6&res=1500")
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"), \
+                mock.patch.object(main, "_coalesced_fetch_poster_metadata") as meta_fetch:
+            metas = self._metas(
+                f"/trending/sekrit/{seg}/catalog/movie/pp.trending.movie.json",
+                **{"x-forwarded-proto": "https", "x-forwarded-host": "posters.example"},
+            )
+        # Item 22 already has a name, so no TMDB metadata fetch is needed just for its backdrop.
+        self.assertEqual(meta_fetch.call_count, 0)
+        bg0 = metas[0]["background"]
+        self.assertTrue(bg0.startswith("https://posters.example/backdrop?"), bg0)
+        q0 = dict(parse_qsl(urlsplit(bg0).query))
+        self.assertEqual(q0, {
+            "tmdb_id": "11",
+            "imdb_id": "tt0000011",
+            "type": "movie",
+            "access_key": "sekrit",
+        })
+        # Portrait resolution=1500 never leaks into /backdrop's resolution.
+        self.assertNotIn("resolution", q0)
+
+    def test_short_aliased_backdrop_settings_forward_to_backdrop_url(self):
+        seg = _cfg_segment(
+            "bdl=resized&bres=1920&_art=original&ll=de&_asm=fanart&_ast=tvdb&_asa=cinemeta&_pp=random&_apa=kitsu&tmdb_key=ukey"
+        )
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "proxy"):
+            meta = self._metas(f"/trending/sekrit/{seg}/catalog/movie/pp.trending.movie.json")[0]
+        bg = meta["background"]
+        self.assertTrue(bg.startswith("http://testserver/backdrop?"), bg)
+        q = dict(parse_qsl(urlsplit(bg).query))
+        self.assertEqual(q, {
+            "tmdb_id": "11",
+            "imdb_id": "tt0000011",
+            "type": "movie",
+            "access_key": "sekrit",
+            "tmdb_key": "ukey",
+            "delivery": "resized",
+            "resolution": "1920",
+            "art": "original",
+            "lang": "de",
+            "landscape_art_source_movie": "fanart",
+            "landscape_art_source_tv": "tvdb",
+            "landscape_art_source_anime": "cinemeta",
+            "pick": "random",
+            "anime_provider_art": "kitsu",
+        })
+
+    def test_backdrop_opt_out_keeps_direct_tmdb_background(self):
+        for opt_out in ("bdl=off", "backdrop_delivery=false", "backdrop_delivery=0", "backdrop_delivery=none"):
+            with self.subTest(opt_out=opt_out), \
+                    mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"):
+                seg = _cfg_segment(f"badge_display_mode=6&{opt_out}")
+                meta = self._metas(f"/trending/sekrit/{seg}/catalog/movie/pp.trending.movie.json")[0]
+                self.assertEqual(meta["background"], "https://image.tmdb.org/t/p/w1280/list-primary.jpg")
+
+    def test_without_cfg_keeps_direct_tmdb_background_even_when_backdrop_mode_on(self):
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"):
+            meta = self._metas("/trending/sekrit/catalog/movie/pp.trending.movie.json")[0]
+        self.assertEqual(meta["background"], "https://image.tmdb.org/t/p/w1280/list-primary.jpg")
+
+    def test_landscape_rows_keep_landscape_poster_and_use_backdrop_for_background(self):
+        seg = _cfg_segment("badge_display_mode=6&bdl=redirect&bres=1280")
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"):
+            meta = self._metas(f"/trending/sekrit/sh-m/{seg}/catalog/movie/pp.trending.movie.json")[0]
+        self.assertEqual(meta["posterShape"], "landscape")
+        self.assertEqual(_poster_query(meta["poster"])["shape"], ["landscape"])
+        self.assertEqual(meta["poster"], meta["landscapePoster"])
+        self.assertTrue(meta["background"].startswith("http://testserver/backdrop?"))
+        self.assertEqual(dict(parse_qsl(urlsplit(meta["background"]).query))["resolution"], "1280")
+
+    def test_anime_catalog_uses_backdrop_when_anime_sources_enabled_and_falls_back_when_off(self):
+        seg = _cfg_segment("badge_display_mode=6&_apa=kitsu")
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"), \
+                mock.patch.object(main._cfg, "ANIME_SOURCES_ENABLED", True), \
+                mock.patch.object(main, "_anime_trending_backdrop") as anime_bd:
+            meta = self._metas(f"/trending/sekrit/{seg}/catalog/series/pp.trending.anime.json")[0]
+        self.assertEqual(anime_bd.call_count, 0)
+        q = dict(parse_qsl(urlsplit(meta["background"]).query))
+        self.assertEqual(q, {
+            "stremio_id": "anilist:5",
+            "type": "series",
+            "access_key": "sekrit",
+            "anime_provider_art": "kitsu",
+        })
+
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"), \
+                mock.patch.object(main._cfg, "ANIME_SOURCES_ENABLED", False), \
+                mock.patch.object(main, "_anime_trending_backdrop", return_value=None):
+            meta_off = self._metas(f"/trending/sekrit/{seg}/catalog/series/pp.trending.anime.json")[0]
+        self.assertEqual(meta_off["background"], "https://img.anili.st/5-banner.jpg")
+
+    def test_catalog_background_matches_shape_backdrop_end_to_end(self):
+        """Even when TMDB's list backdrop (/list-primary.jpg) differs from
+        fetch_poster_metadata's textless pick (/neutral-best.jpg), the catalog
+        background URL and /poster?shape=backdrop resolve to the exact same art."""
+        import httpx
+        mock_http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+        self.addCleanup(lambda: asyncio.run(mock_http.aclose()))
+
+        tmdb_meta = (
+            [18], True, [], "1994", "A", "/a.jpg", "/neutral-best.jpg",
+            {
+                "imdb_id": "tt0000011",
+                "text_backdrop_path": "/titled-best.jpg",
+                "poster_pools": {"backdrops": ["/neutral-best.jpg", "/neutral-2.jpg", "/neutral-3.jpg"]},
+            },
+        )
+        cfg_query = "badge_display_mode=6&bdl=redirect&bres=1280&_pp=random"
+        seg = _cfg_segment(cfg_query)
+
+        with mock.patch.object(main._cfg, "BACKDROP_MODE", "redirect"), \
+                mock.patch.object(main._cfg, "RANDOM_POSTERS", True), \
+                mock.patch.object(main, "_HTTP_CLIENT", mock_http), \
+                mock.patch.object(main, "_settle_title_identity", new=mock.AsyncMock(
+                    return_value=("11", "movie", False, "tt0000011", False))), \
+                mock.patch.object(main, "_coalesced_fetch_poster_metadata", new=mock.AsyncMock(
+                    return_value=tmdb_meta)), \
+                mock.patch.object(main.art_overrides, "for_title", return_value=None):
+            meta = self._metas(f"/trending/sekrit/{seg}/catalog/movie/pp.trending.movie.json")[0]
+            bg_parts = urlsplit(meta["background"])
+            r_cat = self.client.get(f"{bg_parts.path}?{bg_parts.query}", follow_redirects=False)
+            r_shape = self.client.get(
+                f"/poster?tmdb_id=11&imdb_id=tt0000011&type=movie&shape=backdrop&access_key=sekrit&{cfg_query}",
+                follow_redirects=False,
+            )
+
+        self.assertEqual(r_cat.status_code, 302)
+        self.assertEqual(r_shape.status_code, 302)
+        self.assertEqual(r_cat.headers["location"], r_shape.headers["location"])
+        self.assertNotIn("/list-primary.jpg", r_cat.headers["location"])
+        self.assertIn("/w1280/neutral-", r_cat.headers["location"])
+
+
 class _Resp:
     def __init__(self, payload, status=200):
         self._payload = payload
