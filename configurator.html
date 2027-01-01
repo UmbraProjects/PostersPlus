@@ -3412,10 +3412,17 @@ try{if(localStorage.getItem('postersplus_theme')==='light')document.documentElem
               </div>
               <div class="field" id="rating-badge-style-field" style="display:none;">
                 <label class="field-label" data-tip="Colour draws each site's logo in its own colours. Mono draws every badge in the colour of the text beside it — white on dark art, dark on a light frosted Bar — as a solid shape with the logo cut out, so a tinted vignette can't clash with a logo.">Badge Style</label>
-                <select id="cfg-rating-badge-style" onchange="build(); queuePreviewReload()">
+                <select id="cfg-rating-badge-style" onchange="updateRatingBadgeColorField(); build(); queuePreviewReload()">
                   <option value="color" selected>Colour</option>
                   <option value="mono">Mono</option>
                 </select>
+              </div>
+              <div class="field" id="rating-badge-color-field" style="display:none;">
+                <label class="field-label" data-tip="Hex colour for the mono badges, apart from the text. Leave blank to match the text beside them.">Badge Colour</label>
+                <div class="color-field">
+                  <input type="text" id="cfg-rating-badge-color" placeholder="Same as text" maxlength="6" oninput="updateRatingBadgeColorField(); build(); queuePreviewReload()">
+                  <input type="color" id="cfg-rating-badge-color-picker" value="#ffffff" oninput="document.getElementById('cfg-rating-badge-color').value=this.value.slice(1).toUpperCase(); build(); queuePreviewReload()">
+                </div>
               </div>
             </div>
           </div>        </div>
@@ -8018,6 +8025,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
       params.set('landscape_rating_badge_max', _rbMax < ratingBadgeSources(_lSites).length ? _rbMax : 0);
       params.set('landscape_rating_badge_scale', lShared['cfg-rating-badge-scale'] === 'normalized' ? 'normalized' : 'native');
       params.set('landscape_rating_badge_style', lShared['cfg-rating-badge-style'] === 'mono' ? 'mono' : 'color');
+      const _lrbColor = String(lShared['cfg-rating-badge-color'] || '').trim();
+      params.set('landscape_rating_badge_color', /^[0-9a-fA-F]{6}$/.test(_lrbColor) ? _lrbColor : '');
     }
     // Only meaningful with a tinted band — there is nothing to link otherwise.
     if (['tog-vignette-color-top', 'tog-vignette-color-bottom'].some(id => lShared[id] === true || lShared[id] === 'true'))
@@ -8128,6 +8137,8 @@ function buildBaseParams({ usePlaceholders = false, domainOverride = null, full 
         params.set('rating_badge_max', _rbMax);
       if (pShared['cfg-rating-badge-scale'] === 'normalized') params.set('rating_badge_scale', 'normalized');
       if (pShared['cfg-rating-badge-style'] === 'mono') params.set('rating_badge_style', 'mono');
+      const _rbColor = String(pShared['cfg-rating-badge-color'] || '').trim();
+      if (/^[0-9a-fA-F]{6}$/.test(_rbColor)) params.set('rating_badge_color', _rbColor);
     }
     const _rtcEl = document.getElementById('cfg-rtc-m' + ratingMode);
     const _rtc = _rtcEl ? _rtcEl.value.trim() : '';
@@ -9632,6 +9643,15 @@ function updateRatingBadgeRows() {
   // in front of the score to style at all (see _updateMinimalistRows).
   const lBadges = c('tog-landscape-rating-badges') && !!vEl(rbSitesId(true));
   _hideOptions('cfg-landscape-rating-sep', lBadges ? ['star', 'pip_star', 'bullet_star'] : []);
+  updateRatingBadgeColorField();
+}
+
+// The mono badges' own colour: its swatch, and whether it is offered at all.
+function updateRatingBadgeColorField() {
+  const hex = vEl('cfg-rating-badge-color').trim();
+  document.getElementById('cfg-rating-badge-color-picker').value = /^[0-9a-fA-F]{6}$/.test(hex) ? '#' + hex : '#ffffff';
+  document.getElementById('rating-badge-color-field').style.display =
+    vEl(rbSitesId()) && vEl('cfg-rating-badge-style') === 'mono' ? '' : 'none';
 }
 
 // The text colour is the dark pills'; the glass picks its own ink.
@@ -10009,6 +10029,7 @@ const _SHARED_PARAM = {
   'cfg-rating-badge-max':       'rating_badge_max',
   'cfg-rating-badge-scale':     'rating_badge_scale',
   'cfg-rating-badge-style':     'rating_badge_style',
+  'cfg-rating-badge-color':     'rating_badge_color',
   'cfg-meta-order':             'meta_order',
   'cfg-sash-priority':          'sash_priority',
   // The trending ribbon's text colour on landscape.  Never falls back: the
@@ -10026,7 +10047,7 @@ const _SHARED_NO_FALLBACK = new Set(['badge_display_mode', 'badge_overflow',
   'bar_font_size_ratio', 'bar_frost_opacity', 'bar_frost_saturation', 'sash_text_color']);
 const _SHARED_INHERIT = new Set(['cfg-badge-quality-style', 'cfg-badge-cert-style', 'cfg-badge-logo-style',
   'cfg-badge-cinema-style', 'cfg-badge-logo-scale', 'cfg-rating-badge-max', 'cfg-rating-badge-scale',
-  'cfg-rating-badge-style', 'cfg-meta-order', 'cfg-sash-priority']);
+  'cfg-rating-badge-style', 'cfg-rating-badge-color', 'cfg-meta-order', 'cfg-sash-priority']);
 const _SHAPE_SHARED = Object.keys(_SHARED_PARAM);
 const _SHARED_ID = Object.fromEntries(Object.entries(_SHARED_PARAM).map(([id, param]) => [param, id]));
 const _LANDSCAPE_SHARED_DEFAULTS = {
@@ -10084,6 +10105,7 @@ function _writeShared(values) {
   _setEl('tog-sash-frost-reference', String(c('tog-bar-frost-reference')));
   if ('cfg-sash-priority' in values) _applySashPriorityInput();
   _syncSashColorPicker();
+  updateRatingBadgeColorField();
   updateGlowColorField();
 }
 // cfg-sash-priority follows the sash list on screen, read before the shape's
@@ -11904,6 +11926,7 @@ function importUrl(urlStr, { silent = false, settingsOnly = false, preserveClien
     _setEl('cfg-rating-badge-scale', p.get('rating_badge_scale') === 'normalized' ? 'normalized' : 'native');
     _setEl('cfg-rating-badge-max', ['1', '2', '3', '4', '5'].includes(p.get('rating_badge_max')) ? p.get('rating_badge_max') : '0');
     _setEl('cfg-rating-badge-style', p.get('rating_badge_style') === 'mono' ? 'mono' : 'color');
+    _setEl('cfg-rating-badge-color', (p.get('rating_badge_color') || '').replace('#', '').toUpperCase());
     buildRatingBadgeList();
   }
   if (p.has('bar_style'))           { _setEl('cfg-bar-style',  p.get('bar_style')); _updateBarRatingRows(); }

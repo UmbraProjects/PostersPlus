@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 import custom_ratings
 from config import CUSTOM_RATING_SOURCES, SCORE_NORMALISERS
@@ -625,10 +625,11 @@ def run_width(run: list[tuple], measure) -> float:
 
 
 def draw_run(image: Image.Image, draw: ImageDraw.ImageDraw, run: list[tuple], x: float,
-             y: float, font, fill, measure) -> float:
+             y: float, font, fill, measure, badge_color: str = "") -> float:
     """Draw *run* with its text's top at *y* (as ImageDraw.text takes it) and
-    every badge centred on the digits; a mono badge takes *fill*.  Returns
-    the x it ended at."""
+    every badge centred on the digits; a mono badge takes *badge_color*
+    ("RRGGBB"), or *fill*'s colour when that is empty.  Returns the x it ended
+    at."""
     l, t, r, b = font.getbbox("0")
     digit_cy = y + (t + b) / 2
     for kind, v in run:
@@ -638,7 +639,8 @@ def draw_run(image: Image.Image, draw: ImageDraw.ImageDraw, run: list[tuple], x:
         elif kind in ("badge", "mono"):
             if kind == "mono":
                 ink = tuple(fill) + (255,) * (4 - len(fill))
-                tinted = Image.new("RGBA", v.size, ink[:3] + (0,))
+                rgb = ImageColor.getrgb("#" + badge_color) if badge_color else ink[:3]
+                tinted = Image.new("RGBA", v.size, rgb + (0,))
                 tinted.putalpha(Image.fromarray(
                     (np.asarray(v.getchannel("A"), np.float32) * ink[3] / 255).astype(np.uint8)))
                 v = tinted

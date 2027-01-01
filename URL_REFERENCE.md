@@ -96,7 +96,7 @@ Optional parameters control the landscape-specific choices:
 - `landscape_trending_style=sash|number|ribbon` (default `sash`, the `#N Today` badge) draws a trending rank as the portrait's numeral or ribbon, and the badge moves on to the next label. The mark has its own settings, read from these names alone and never from the portrait's: `landscape_trending_side=left|right`, `landscape_trending_scale`, `landscape_trending_sash=keep|hide|opposite` (`keep` moves the badge clear of the mark, `opposite` moves a top-corner badge to the other top corner), and for the ribbon `landscape_trending_ribbon_style`, `landscape_trending_frost_opacity`, `landscape_trending_frost_saturation`, `landscape_trending_label`, `landscape_trending_corner` and `landscape_sash_text_color=RRGGBB` (the ribbon's text, which the portrait's `sash_text_color` never colours here). The numeral stands in the badge's column, on its top line; the ribbon hangs from the top edge. A top-row logo or info line on the mark's side hangs below it.
 - `landscape_winner_star=true` puts a ★ in front of an award winner's badge label, as `sash_winner_star` does on a portrait.
 - `landscape_logo_scale=0.5–1.5` (default `1.0`) scales the box the logo, or the title standing in for one, is fitted to.
-- `landscape_rating_badges=true` shows the `rating_badges` sites' own scores, each behind its logo, in place of the score on the info line, with `landscape_rating_badge_max`, `landscape_rating_badge_scale`, `landscape_rating_badge_style` (each falling back to the portrait's plain name) and the per-kind sites as on a portrait (`landscape_score_out_of_10` sets the P+ scale's form). Short of room the genre drops first, then the year, then badges from the end. `landscape_rating_badge_list=` gives landscape its own sites, spelled as `rating_badges` is (kinds included), in place of the portrait's: a `{shape}` URL can then show different sites on each layout. Absent, landscape uses `rating_badges`; present but empty, it shows none.
+- `landscape_rating_badges=true` shows the `rating_badges` sites' own scores, each behind its logo, in place of the score on the info line, with `landscape_rating_badge_max`, `landscape_rating_badge_scale`, `landscape_rating_badge_style`, `landscape_rating_badge_color` (each falling back to the portrait's plain name) and the per-kind sites as on a portrait (`landscape_score_out_of_10` sets the P+ scale's form). Short of room the genre drops first, then the year, then badges from the end. `landscape_rating_badge_list=` gives landscape its own sites, spelled as `rating_badges` is (kinds included), in place of the portrait's: a `{shape}` URL can then show different sites on each layout. Absent, landscape uses `rating_badges`; present but empty, it shows none.
 - `landscape_color_link=off|badge_follows_vignette|vignette_follows_badge` links the colour of the info badge and a tinted band: the badge takes the band's colour, or the band takes the whole-frame colour the badge uses. Only the hue is shared — the band still darkens it, the badge still lifts it for legibility.
 - `landscape_<name>` sets a landscape-only value for a setting both shapes read: `vignette_poster_color_bottom`, `vignette_color_ramp`, `vignette_color_local`, `vignette_color_style`, `vignette_color_saturation`, `vignette_color_lightness`, `vignette_color_blur`, `hide_genre`, `hide_year`, `hide_rating`, `textless`, `sash_mode`, `sash_priority`, `meta_order`, `rating_badge_max`, `rating_badge_scale`, `rating_badge_style`, and the graphic badges' `badge_quality_style`, `badge_cert_style`, `badge_logo_style`, `badge_cinema_style` and `badge_logo_scale`. A landscape render reads `landscape_<name>`, then `<name>`, then its own default, and a portrait render never reads it — which is what lets one `shape={shape}` URL give each layout different values.
 
@@ -297,6 +297,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `landscape_meta_order` | `_mo` |
 | `landscape_poster_crop` | `_pc` |
 | `landscape_poster_pick` | `_pp` |
+| `landscape_rating_badge_color` | `_rbc` |
 | `landscape_rating_badge_list` | `_rbl` |
 | `landscape_rating_badge_max` | `_rbm` |
 | `landscape_rating_badge_scale` | `_rbs` |
@@ -373,6 +374,7 @@ Every setting has a short name, and the configurator writes those: `vpcb=e0b84f`
 | `poster_width` | `pw` |
 | `primary_client` | `pc` |
 | `quality_after_digital` | `qad` |
+| `rating_badge_color` | `rbc` |
 | `rating_badge_kinds` | `rbk` |
 | `rating_badge_max` | `rbm` |
 | `rating_badge_scale` | `rbs` |
@@ -627,6 +629,7 @@ The operator can add rating sources of their own with `CUSTOM_RATING_SOURCES`, a
 - Only as many as fit on the line are drawn, first ones first. The rest of the label keeps its room and the badges get what is left: Clean's large type usually fits one or two beside the genre, and the Bar two or three after the year and genre (more with Hide Year or Hide Genre). With nothing else on the Bar, the badges are spread evenly across it.
 - Rotten Tomatoes shows a fresh tomato or a splat, and the Popcornmeter an upright or spilled bucket, split at 60% as on the site. Roger Ebert, which publishes no logo, is a thumbs-up.
 - `rating_badge_style=mono` draws every badge in the colour of the text beside it, as a solid shape with the logo cut out (Rotten Tomatoes as a tomato with "RT" cut out of it), so a tinted vignette can't clash with a logo's colours. The default `color` keeps each site's own.
+- `rating_badge_color=RRGGBB` gives the mono badges a colour of their own; the scores keep the text colour. Without it the badges take the text colour. It does nothing to `color` badges. Landscape has its own `landscape_rating_badge_color` (`_rbc`), falling back to the portrait value; set it empty to keep the text colour there.
 - `rating_badge_scale=native` (default) prints each score the way the site does (`7.8`, `92%`, `3.9`). `normalized` puts them on the weighted score's scale, following the mode's out-of-10 switch.
 - The Rating Bar (`1`), Minimalist's Year layout and the Bar's year-only or sash labels (`bar_append=year` / `sash`) print no score, so they draw no badges. Neither does landscape, nor a hidden rating.
 
